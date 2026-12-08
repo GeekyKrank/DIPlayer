@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Windows;
 namespace DIPlayer;
@@ -5,95 +6,185 @@ namespace DIPlayer;
 public partial class MainWindow
 {
     bool youtubeKeepCards, youtubeOpeningCollection;
+    int youtubeCollectionRequest;
     YouTubeItem? youtubeCollection;
+    sealed record PendingYouTubeTrack(string VideoId, DateTime Expires);
+    PendingYouTubeTrack? youtubePendingTrack;
 
-
-    async Task PlayYouTubeKey(string key, bool seedQueue = true, bool videoCard = false)
+    PendingYouTubeTrack? PresentYouTubeTrack(YouTubeItem? item, string? id)
     {
-        if (musicBrowser?.CoreWebView2 == null) return;
+        ClearPendingYouTubeTrack();
+        if (item == null || id == null || youtubeState?.VideoId == id) return null;
+
+        youtubePendingTrack = new(id, DateTime.UtcNow.AddSeconds(8));
+        youtubeTimer.Interval = TimeSpan.FromMilliseconds(150);
+        YouTubeNowTitle.Text = item.Title;
+        YouTubeNowArtist.Text = "Starting playback…";
+        YouTubeNowArtwork.Url = item.Artwork;
+        YouTubeViewStat.Visibility = YouTubeLikeStat.Visibility = Visibility.Collapsed;
+        YouTubePosition.IsEnabled = false;
+        progressFrameTimer.Stop();
+        YouTubePosition.Value = 0;
+        SetFooterTime(true, 0, 0);
+        return youtubePendingTrack;
+    }
+
+    void ClearPendingYouTubeTrack()
+    {
+        if (youtubePendingTrack == null) return;
+        youtubePendingTrack = null;
+        youtubeTimer.Interval = TimeSpan.FromSeconds(1);
+    }
+
+    async Task PlayYouTubeKey(string key, bool seedQueue = true, bool videoCard = false, YouTubeItem? item = null)
+    {
+        if (musicBrowser?.CoreWebView2 is not { } core) return;
+        int generation = browserGeneration;
         if (clipMode && publicClipBrowser != null) CloseTrackClip();
         if (seedQueue) SeedYouTubeQueue(key);
         string? id = VideoIdFromWatchKey(key);
         youtubeSelectedVideoId = id != null && (videoCard || youtubeQueueVideoIds.Contains(id)) ? id : null;
-        // Keep the user's gallery/album open while the browser starts the audio.
         youtubeKeepCards = true;
-        await ConfigureYouTubeQueue();
-        await musicBrowser.CoreWebView2.ExecuteScriptAsync(YouTubeBridge.Navigate(key));
-        ShowYouTubeNative();
-        await RefreshYouTubeNative();
+        youtubePaginationRevision++;
+        var pending = PresentYouTubeTrack(item ?? youtubeItems.FirstOrDefault(candidate => candidate.Key == key), id);
+        try
+        {
+            // Set queue ownership in the same browser call that starts playback.
+            string result = await core.ExecuteScriptAsync(YouTubeQueueScript() + YouTubeBridge.Navigate(key));
+            if (generation != browserGeneration || !browserMode) return;
+            if (result == "false" && ReferenceEquals(youtubePendingTrack, pending)) ClearPendingYouTubeTrack();
+            if (YouTubeNativePanel.Visibility != Visibility.Visible || youtubeWebsiteVisible) ShowYouTubeNative();
+            else await RefreshYouTubeNative();
+        }
+        catch
+        {
+            if (ReferenceEquals(youtubePendingTrack, pending)) ClearPendingYouTubeTrack();
+            throw;
+        }
+    }
+
+    void CancelYouTubeCollectionLoad()
+    {
+        youtubeCollectionRequest++;
+        youtubeOpeningCollection = false;
+        YouTubeCollectionLoadMessage.Visibility = Visibility.Collapsed;
     }
 
     async Task ActivateYouTubeItem(YouTubeItem item)
     {
-        if (youtubeOpeningCollection || musicBrowser?.CoreWebView2 == null) return;
-        if (item.Kind == "Track") { await PlayYouTubeKey(item.Key, videoCard: item.IsVideo); return; }
+        if (youtubeOpeningCollection || musicBrowser?.CoreWebView2 is not { } core) return;
+        if (item.Kind == "Track") { await PlayYouTubeKey(item.Key, videoCard: item.IsVideo, item: item); return; }
         if (item.Kind is "Browse" or "Artist") { await NavigateYouTube(item.Key, item.Title); return; }
+        if (!Uri.TryCreate("https://music.youtube.com" + item.Key, UriKind.Absolute, out var target)
+            || target.Host != "music.youtube.com") return;
+
         int generation = browserGeneration;
-        youtubeOpeningCollection = true;
-        YouTubeStatus.Text = "Loading " + item.Title + "…";
-        var previousItems = youtubeItems.ToArray();
+        int request = ++youtubeCollectionRequest;
+        bool Current() => generation == browserGeneration && request == youtubeCollectionRequest && browserMode;
+        bool showHeader = item.Kind != "Single";
         var previousView = CaptureYouTubeView();
-        try
+        youtubeOpeningCollection = true;
+        if (showHeader)
         {
-            await musicBrowser.CoreWebView2.ExecuteScriptAsync(YouTubeBridge.Navigate(item.Key));
-            YouTubeState? detail = null;
-            string lastSnapshot = "null";
-            for (int i = 0; i < 45; i++)
-            {
-                await Task.Delay(250);
-                if (!browserMode || generation != browserGeneration || musicBrowser?.CoreWebView2 == null) return;
-                var json = await musicBrowser.CoreWebView2.ExecuteScriptAsync(YouTubeBridge.Snapshot);
-                lastSnapshot = json;
-                if (json.Length > 256 * 1024) continue;
-                var state = JsonSerializer.Deserialize<YouTubeState>(json);
-                if (state == null) continue;
-                bool matchingPage = state.Url.StartsWith("https://music.youtube.com" + item.Key, StringComparison.Ordinal)
-                    || string.Equals(state.Page?.Title, item.Title, StringComparison.OrdinalIgnoreCase);
-                if (!matchingPage) continue;
-                if (state.Page?.Title is { Length: > 0 } && state.Items.Any(track => track.Kind == "Track")) { detail = state; break; }
-            }
-            if (detail == null)
-            {
-                if (DiagnosticLibraryDirectory() is string diagnostics)
-                {
-                    await File.WriteAllTextAsync(Path.Combine(diagnostics,"collection-last-state.json"),lastSnapshot);
-                    await File.WriteAllTextAsync(Path.Combine(diagnostics,"collection-dom.json"), await musicBrowser.CoreWebView2.ExecuteScriptAsync("JSON.stringify({url:location.href,headers:Array.from(document.querySelectorAll('ytmusic-detail-header-renderer,ytmusic-responsive-header-renderer,ytmusic-immersive-header-renderer')).map(e=>e.outerHTML.slice(0,12000)),rows:document.querySelectorAll('ytmusic-responsive-list-item-renderer').length})"));
-                }
-                YouTubeStatus.Text = "This release could not be loaded. Try again."; return;
-            }
-            var tracks = detail.Items.Where(track => track.Kind == "Track").DistinctBy(track => track.Key).ToArray();
-            if (item.Kind == "Single" && tracks.Length == 1)
-            {
-                // Seed from the resolved release, but do not replace the visible gallery.
-                youtubeItems.Clear(); youtubeItems.Add(tracks[0]); SeedYouTubeQueue(tracks[0].Key);
-                youtubeItems.Clear(); foreach (var previous in previousItems) youtubeItems.Add(previous);
-                await PlayYouTubeKey(tracks[0].Key, false);
-                YouTubeStatus.Text = "Playing " + tracks[0].Title;
-                return;
-            }
             RememberYouTubeView(previousView);
-            string? albumArtwork = detail.Page?.Artwork is string art && art.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? art : item.Artwork;
-            youtubeCollection = item with { Artwork = albumArtwork };
+            youtubeCollection = item;
+            youtubeArtistPage = null;
             youtubeQueueView = false;
             youtubeKeepCards = true;
-            SetYouTubeItems(tracks);
+            youtubeExpectedRoute = youtubeRequestedArtist = null;
+            youtubeItems.Clear();
             YouTubeHeading.Text = item.Kind == "Album" ? "Album" : "Playlist";
-            youtubeCollectionArtistName=detail.Page?.ArtistName;
-            YouTubeCollectionDescription.Text = detail.Page?.Description??"";
-            YouTubeCollectionTitle.Text = detail.Page?.Title is { Length: > 0 } title ? title : item.Title;
-            YouTubeCollectionSubtitle.Text = item.Subtitle + " · " + tracks.Length + " tracks";
-            YouTubeCollectionArtwork.Url = albumArtwork;
-            UpdateYouTubeShelves(detail.Url);
-            UI.SmoothScroll.Stop(YouTubeCardsScroll); YouTubeCardsScroll.ScrollToTop();
-            YouTubeStatus.Text = tracks.Length + " tracks · YouTube Music";
+            youtubeCollectionArtistName = item.ArtistName;
+            YouTubeCollectionTitle.Text = item.Title;
+            YouTubeCollectionSubtitle.Text = item.Subtitle;
+            YouTubeCollectionDescription.Text = "";
+            YouTubeCollectionArtwork.Url = item.Artwork;
+            YouTubeCollectionLoadMessage.Text = "Loading tracks…";
+            YouTubeCollectionLoadMessage.Visibility = Visibility.Visible;
             YouTubeEmpty.Visibility = Visibility.Collapsed;
+            UpdateYouTubeShelves(target.AbsoluteUri);
+            UI.SmoothScroll.Stop(YouTubeCardsScroll);
+            YouTubeCardsScroll.ScrollToTop();
         }
-        finally { youtubeOpeningCollection = false; SyncYouTubeNavigation(); }
+
+        try
+        {
+            if (await core.ExecuteScriptAsync(YouTubeBridge.Navigate(item.Key)) == "false" && Current())
+                core.Navigate(target.AbsoluteUri);
+
+            var clock = Stopwatch.StartNew();
+            while (Current() && clock.Elapsed < TimeSpan.FromSeconds(11))
+            {
+                string json = await core.ExecuteScriptAsync(YouTubeBridge.CollectionSnapshot);
+                if (!Current()) return;
+                if (json.Length <= 1024 * 1024 && JsonSerializer.Deserialize<YouTubeState>(json) is { Page.Title.Length: > 0 } detail &&
+                    CollectionMatches(detail, target, item.Title, previousView.Collection?.Title))
+                {
+                    var tracks = detail.Items.Where(track => track.Kind == "Track").DistinctBy(track => track.Key).ToArray();
+                    if (tracks.Length > 0)
+                    {
+                        if (!showHeader && tracks.Length == 1)
+                        {
+                            SeedYouTubeQueue(tracks[0].Key, tracks);
+                            await PlayYouTubeKey(tracks[0].Key, false, tracks[0].IsVideo, tracks[0]);
+                            return;
+                        }
+                        if (!showHeader) RememberYouTubeView(previousView);
+                        ShowLoadedYouTubeCollection(item, detail, tracks);
+                        return;
+                    }
+                }
+
+                await Task.Delay(clock.ElapsedMilliseconds < 1800 ? 100 : 250);
+            }
+        }
+        catch (Exception error) when (!Current() &&
+            (error is InvalidOperationException or System.Runtime.InteropServices.COMException)) { }
+        finally
+        {
+            if (Current())
+            {
+                youtubeOpeningCollection = false;
+                if (showHeader && youtubeItems.Count == 0)
+                    YouTubeCollectionLoadMessage.Text = "Could not load tracks. Go back and try again.";
+                else YouTubeCollectionLoadMessage.Visibility = Visibility.Collapsed;
+                SyncYouTubeNavigation();
+            }
+        }
+    }
+
+    static bool CollectionMatches(YouTubeState detail, Uri target, string title, string? previousTitle)
+    {
+        string header = detail.Page!.Title;
+        if (header.Equals(title, StringComparison.OrdinalIgnoreCase)) return true;
+        return !header.Equals(previousTitle, StringComparison.OrdinalIgnoreCase) && YouTubeRouteMatches(detail.Url, target.PathAndQuery);
+    }
+
+    void ShowLoadedYouTubeCollection(YouTubeItem item, YouTubeState detail, YouTubeItem[] tracks)
+    {
+        string? artwork = detail.Page?.Artwork is string art && art.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? art : item.Artwork;
+        youtubeCollection = item with { Artwork = artwork };
+        youtubeQueueView = false;
+        youtubeKeepCards = true;
+        SetYouTubeItems(tracks);
+        YouTubeHeading.Text = item.Kind == "Album" ? "Album" : "Playlist";
+        youtubeCollectionArtistName = detail.Page?.ArtistName;
+        YouTubeCollectionDescription.Text = detail.Page?.Description ?? "";
+        YouTubeCollectionTitle.Text = detail.Page?.Title is { Length: > 0 } title ? title : item.Title;
+        YouTubeCollectionSubtitle.Text = item.Subtitle + " · " + tracks.Length + " tracks";
+        YouTubeCollectionArtwork.Url = artwork;
+        YouTubeCollectionLoadMessage.Visibility = Visibility.Collapsed;
+        UpdateYouTubeShelves(detail.Url);
+        UI.SmoothScroll.Stop(YouTubeCardsScroll);
+        YouTubeCardsScroll.ScrollToTop();
+        YouTubeStatus.Text = tracks.Length + " tracks · YouTube Music";
+        YouTubeEmpty.Visibility = Visibility.Collapsed;
     }
 
     async void PlayYouTubeCollection(object sender, RoutedEventArgs e)
     {
         var first = youtubeItems.FirstOrDefault(item => item.Kind == "Track");
-        if (first != null) await Guard(() => PlayYouTubeKey(first.Key));
+        if (first != null) await Guard(() => PlayYouTubeKey(first.Key, item: first));
     }
 }

@@ -11,6 +11,7 @@ public partial class MainWindow
     bool progressFrameReady, progressPlaying;
     string progressTrack = "";
     double progressAnchor, progressDuration, progressCorrection;
+    (double Position, double Duration) soundCloudTime, youTubeTime;
 
     double PredictedYouTubePosition => Math.Clamp(progressAnchor + (progressPlaying ? Math.Min(2, progressFrameClock.Elapsed.TotalSeconds) + progressCorrection * Math.Exp(-progressFrameClock.Elapsed.TotalSeconds / .6) : 0), 0, Math.Max(0, progressDuration));
     static string ProgressKey(YouTubeState state) => state.VideoId ?? state.Title + "|" + state.Artist;
@@ -35,8 +36,8 @@ public partial class MainWindow
         if (!youtubeSeeking)
         {
             YouTubePosition.Maximum = Math.Max(1, state.Duration);
-            YouTubePosition.Value = settings.MotionEnabled ? PredictedYouTubePosition : Math.Clamp(state.Position, 0, YouTubePosition.Maximum);
-            YouTubeTime.Text = Format(YouTubePosition.Value) + " / " + Format(state.Duration);
+            YouTubePosition.Value = CanAnimateProgress ? PredictedYouTubePosition : Math.Clamp(state.Position, 0, YouTubePosition.Maximum);
+            SetFooterTime(true, YouTubePosition.Value, state.Duration);
         }
         EnsureProgressFrames();
     }
@@ -48,23 +49,44 @@ public partial class MainWindow
             progressFrameReady = true;
         }
         bool playing = browserMode ? progressPlaying && progressDuration > 0 : player.Playing && !player.Paused;
-        if (IsVisible && WindowState != WindowState.Minimized && settings.MotionEnabled && playing) progressFrameTimer.Start();
+        if (CanAnimateProgress && playing) progressFrameTimer.Start();
         else progressFrameTimer.Stop();
     }
+    bool CanAnimateProgress => IsVisible && WindowState != WindowState.Minimized &&
+        !YouTubeLyricsOverlay.IsVisible && (browserMode ? youtubePendingTrack == null && YouTubePlayerSurface.IsVisible : NativePlayer.IsVisible) &&
+        settings.MotionEnabled;
+
+    void SetFooterTime(bool youtube, double position, double duration)
+    {
+        var seconds = (Math.Floor(Math.Max(0, position)), Math.Floor(Math.Max(0, duration)));
+        if (seconds == (youtube ? youTubeTime : soundCloudTime)) return;
+        var label = youtube ? YouTubeTime : TimeLabel;
+        label.Text = Format(seconds.Item1) + " / " + Format(seconds.Item2);
+        (youtube ? YouTubeAeroElapsed : AeroElapsed).Text = Format(seconds.Item1);
+        (youtube ? YouTubeAeroDuration : AeroDuration).Text = Format(seconds.Item2);
+        if (youtube) youTubeTime = seconds;
+        else soundCloudTime = seconds;
+    }
+
     void AdvanceProgressFrame()
     {
-        if (!IsVisible || WindowState == WindowState.Minimized || !settings.MotionEnabled) { progressFrameTimer.Stop(); return; }
+        if (!CanAnimateProgress) { progressFrameTimer.Stop(); return; }
         if (!browserMode)
         {
             if (!player.Playing || player.Paused) { progressFrameTimer.Stop(); return; }
-            if (!dragging) { PositionSlider.Value = player.Position; TimeLabel.Text = Format(player.Position) + " / " + Format(player.Duration); }
+            if (!dragging)
+            {
+                double position = player.Position;
+                PositionSlider.Value = position;
+                SetFooterTime(false, position, player.Duration);
+            }
             return;
         }
         if (!progressPlaying) { progressFrameTimer.Stop(); return; }
         if (!youtubeSeeking)
         {
             YouTubePosition.Value = PredictedYouTubePosition;
-            YouTubeTime.Text = Format(YouTubePosition.Value) + " / " + Format(progressDuration);
+            SetFooterTime(true, YouTubePosition.Value, progressDuration);
         }
     }
 }

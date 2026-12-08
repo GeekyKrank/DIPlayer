@@ -37,7 +37,7 @@ public partial class MainWindow
 
     void RequestYouTubePageIfNeeded()
     {
-        if (!browserMode || youtubeWebsiteVisible || youtubeOpeningCollection || youtubeQueueView || youtubeLyricsOpen || SettingsPanel.IsVisible || youtubeItems.Count == 0) return;
+        if (!browserMode || youtubeWebsiteVisible || youtubeOpeningCollection || youtubePendingTrack != null || youtubeQueueView || youtubeLyricsOpen || SettingsPanel.IsVisible || youtubeItems.Count == 0) return;
         var page = YouTubeShelvesScroll.IsVisible ? YouTubeShelvesScroll : YouTubeCardsScroll;
         if (!page.IsVisible || page.ViewportHeight <= 0 || page.ExtentHeight <= 0) return;
         // ScrollChanged covers the wheel, touchpad, scrollbar thumb, keyboard and
@@ -81,7 +81,7 @@ public partial class MainWindow
     async void OpenCurrentYouTubeArtist(object sender, MouseButtonEventArgs e)=>await Guard(OpenCurrentYouTubeArtistPage);
     async Task OpenCurrentYouTubeArtistPage()
     {
-        if(musicBrowser?.CoreWebView2==null)return;
+        if(musicBrowser?.CoreWebView2==null||youtubePendingTrack!=null)return;
         string? key=youtubeState?.ArtistKey;
         string artist=youtubeState?.Artist??"Artist";
         if(key!=null){await NavigateYouTube(key,artist);return;}
@@ -96,7 +96,7 @@ public partial class MainWindow
     async Task LoadMoreYouTube()
     {
         if (youtubeLoadingMore || youtubeMoreExhausted || youtubeItems.Count>=600 || musicBrowser?.CoreWebView2==null ||
-            !browserMode || youtubeWebsiteVisible || youtubeQueueView || youtubeOpeningCollection || youtubeMenuOpen ||
+            !browserMode || youtubeWebsiteVisible || youtubeQueueView || youtubeOpeningCollection || youtubePendingTrack != null || youtubeMenuOpen ||
             youtubeExpectedRoute!=null || DateTime.UtcNow<youtubeNextMore) return;
         ResetYouTubePagination(youtubeDisplayedUrl);
         youtubeLoadingMore=true;

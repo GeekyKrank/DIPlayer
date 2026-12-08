@@ -74,19 +74,19 @@ public partial class MainWindow
         CloseTrackClip();
         youtubeLyricsTimer.Stop();youtubeLyricsCancel?.Cancel();StopLyricsScroll();youtubeLyricsTrack="";
         // Navigation needs the destination immediately, so this path never fades.
-        youtubeLyricsOpen=false;UI.Motion.Reset(YouTubeLyricsOverlay);YouTubeLyricsOverlay.Visibility=Visibility.Collapsed;YouTubeLyricsButton.Foreground=LyricsButton.Foreground=Brushes.Gray;
+        youtubeLyricsOpen=false;UI.Motion.Reset(YouTubeLyricsOverlay);ResetTrackScreenTransform();YouTubeLyricsOverlay.Visibility=Visibility.Collapsed;YouTubeLyricsButton.Foreground=LyricsButton.Foreground=IdleIcon;
         SyncTrackBackdrop();
     }
     async void ToggleYouTubeLyrics(object sender,RoutedEventArgs e)
     {
         youtubeLyricsOpen=!youtubeLyricsOpen;
         EqualizerOverlay.Visibility=Visibility.Collapsed;
-        YouTubeLyricsButton.Foreground=LyricsButton.Foreground=youtubeLyricsOpen?Brushes.White:Brushes.Gray;
+        YouTubeLyricsButton.Foreground=LyricsButton.Foreground=youtubeLyricsOpen?Brushes.White:IdleIcon;
         if(youtubeLyricsOpen)
         {
             // Reopening during the closing fade turns it back into a fade-in.
             UI.Motion.Restore(YouTubeLyricsOverlay);
-            YouTubeLyricsOverlay.Visibility=Visibility.Visible;
+            YouTubeLyricsOverlay.Visibility=Visibility.Visible;AnimateTrackScreenOpen();
             CloseSearchSuggestions();
             if(!openingClip&&!clipMode)SetClipButtons(ClipButtonLabel);
             youtubeLyricBlocks.Clear();YouTubeLyricsLines.Children.Clear();youtubeLyricLit=[];StopLyricsScroll();
@@ -103,7 +103,7 @@ public partial class MainWindow
             CloseTrackClip();
             youtubeLyricsTimer.Stop();youtubeLyricsCancel?.Cancel();StopLyricsScroll();youtubeLyricsTrack="";
             // The screen fades out; the cover keeps drifting until it is fully hidden.
-            UI.Motion.Conceal(YouTubeLyricsOverlay,SyncTrackBackdrop);
+            AnimateTrackScreenClose(SyncTrackBackdrop);
         }
     }
     ScrollViewer? LyricsScroll()

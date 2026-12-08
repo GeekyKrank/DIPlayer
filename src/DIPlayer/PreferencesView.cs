@@ -53,6 +53,7 @@ public partial class MainWindow
         LyricsBackdrop.Opacity = settings.SoftBackdrop ? .6 : 0;
         SyncTrackBackdrop();
         SyncWallpaper();
+        EnsureProgressFrames();
         if (youtubeCollection?.Kind == "Artist") SyncYouTubeArtistPresentation();
         StartupVolumePreference.IsEnabled = !settings.RememberVolume;
         PreferencesStatus.Text = "Saved automatically · changes apply immediately";

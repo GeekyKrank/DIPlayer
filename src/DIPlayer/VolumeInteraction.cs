@@ -11,6 +11,12 @@ public partial class MainWindow
         volumeSaveTimer.Stop();
         if (DiagnosticLibraryDirectory() == null) volumeSaveTimer.Start();
     }
+    /// <summary>Debounced settings save (shares the volume timer, which writes the whole settings file).</summary>
+    void SaveSettingsSoon()
+    {
+        volumeSaveTimer.Stop();
+        if (DiagnosticLibraryDirectory() == null) volumeSaveTimer.Start();
+    }
     bool volumeDragging;
     void UpdateVolumePointer(double x)
     {

@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using DIPlayer.Core;
@@ -29,6 +31,7 @@ public partial class MiniPlayer : Window
     }
     public void ShowAbove(Window main)
     {
+        UI.Motion.SetEnabled(this, UI.Motion.GetEnabled(main));
         if (IsVisible) { sync(); return; }
         // Create the source before converting monitor pixels to this window's DIP units.
         new WindowInteropHelper(this).EnsureHandle();
@@ -57,6 +60,56 @@ public partial class MiniPlayer : Window
         NextButton.IsEnabled = next;
         PreviousButton.ToolTip = previous ? "Previous" : "Start of queue";
         NextButton.ToolTip = next ? "Next" : "End of queue";
+    }
+    bool aero;
+    /// <summary>Frutiger Aero skin: glossy blue glass bar, white type, a silver play orb.</summary>
+    public void ApplyAero(bool on, Style? playOrb)
+    {
+        if (aero == on) return;
+        aero = on;
+        UI.AeroPalette.SetKeep(Frame, on);
+        if (on)
+        {
+            var glass = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            glass.GradientStops.Add(new GradientStop(Color.FromRgb(0x86, 0xCE, 0xF8), 0));
+            glass.GradientStops.Add(new GradientStop(Color.FromRgb(0x4C, 0xA2, 0xE6), .45));
+            glass.GradientStops.Add(new GradientStop(Color.FromRgb(0x34, 0x88, 0xD6), .8));
+            glass.GradientStops.Add(new GradientStop(Color.FromRgb(0x3C, 0x92, 0xDC), 1));
+            glass.Freeze();
+            Background = glass; Frame.Background = glass;
+            Frame.BorderBrush = new SolidColorBrush(Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF));
+            Gloss.Visibility = Visibility.Visible; Frame.Padding = new Thickness(9, 7, 12, 7); Gloss.Margin = new Thickness(-8, -6, -11, 0); if (Frame.Child is Grid layout) layout.ColumnDefinitions[4].Width = new GridLength(44);
+            CoverFrame.Background = new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF));
+            CoverFrame.BorderBrush = Brushes.White; CoverFrame.BorderThickness = new Thickness(1);
+            Foreground = Brushes.White;
+            TrackArtist.Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0xEE, 0xFF));
+            HideButton.Foreground = new SolidColorBrush(Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF));
+            foreach (var button in new[] { RestoreButton, PreviousButton, NextButton }) button.Foreground = Brushes.White;
+            if (playOrb != null)
+            {
+                ToggleButton.ClearValue(TemplateProperty);
+                ToggleButton.Style = playOrb;
+                ToggleButton.Width = ToggleButton.Height = 34;
+                ToggleButton.Margin = new Thickness(3, 0, 3, 0);
+                ToggleButton.FontSize = 13;
+            }
+        }
+        else
+        {
+            static SolidColorBrush Hex(uint argb) => new(Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb));
+            Background = Hex(0xFF101010); Foreground = Hex(0xFFEEEEEE); Frame.ClearValue(Border.BackgroundProperty); Frame.Padding = new Thickness(9, 7, 9, 7); if (Frame.Child is Grid layout) layout.ColumnDefinitions[4].Width = new GridLength(36);
+            Frame.BorderBrush = Hex(0xFF303030);
+            Gloss.Visibility = Visibility.Collapsed;
+            CoverFrame.Background = Hex(0xFF242424); CoverFrame.ClearValue(Border.BorderBrushProperty); CoverFrame.ClearValue(Border.BorderThicknessProperty);
+            TrackArtist.Foreground = Hex(0xFF999999);
+            HideButton.Foreground = Hex(0xFF888888);
+            foreach (var button in new[] { RestoreButton, PreviousButton, NextButton }) button.ClearValue(ForegroundProperty);
+            ToggleButton.ClearValue(StyleProperty);
+            ToggleButton.Template = (ControlTemplate)FindResource("RoundPlaybackTemplate");
+            ToggleButton.Width = ToggleButton.Height = 30;
+            ToggleButton.Margin = new Thickness(3, 0, 3, 0);
+            ToggleButton.FontSize = 13;
+        }
     }
     void MiniVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
     {

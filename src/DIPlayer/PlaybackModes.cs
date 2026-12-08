@@ -9,12 +9,14 @@ public partial class MainWindow
     {
         settings.RepeatMode = (settings.RepeatMode + 1) % 3;
         SyncPlaybackModes();
+        SaveSettingsSoon();
     }
     void ToggleShuffle(object sender, RoutedEventArgs e)
     {
         settings.Shuffle = !settings.Shuffle;
         queue.ResetNavigation();
         SyncPlaybackModes();
+        SaveSettingsSoon();
     }
     void SyncPlaybackModes()
     {
@@ -22,8 +24,8 @@ public partial class MainWindow
         RepeatButton.Content = settings.RepeatMode == 2 ? UI.Symbols.RepeatOne : UI.Symbols.Repeat;
         RepeatButton.ToolTip = settings.RepeatMode switch { 1 => "Repeat playlist", 2 => "Repeat one track", _ => "Repeat off" };
         ShuffleButton.ToolTip = settings.Shuffle ? "Shuffle on" : "Shuffle off";
-        RepeatButton.Foreground = settings.RepeatMode == 0 ? Brushes.Gray : Brushes.White;
-        ShuffleButton.Foreground = settings.Shuffle ? Brushes.White : Brushes.Gray;
+        RepeatButton.Foreground = settings.RepeatMode == 0 ? IdleIcon : Brushes.White;
+        ShuffleButton.Foreground = settings.Shuffle ? Brushes.White : IdleIcon;
         RepeatButton.Background = settings.RepeatMode == 0 ? Brushes.Transparent : new SolidColorBrush(Color.FromRgb(45, 45, 45));
         ShuffleButton.Background = settings.Shuffle ? new SolidColorBrush(Color.FromRgb(45, 45, 45)) : Brushes.Transparent;
         System.Windows.Automation.AutomationProperties.SetName(RepeatButton, (string)RepeatButton.ToolTip);

@@ -96,9 +96,20 @@ public partial class MainWindow
         SetView("search");
         CheckInteraction(!youtubeLyricsOpen && !YouTubeLyricsOverlay.IsVisible && !EqualizerOverlay.IsVisible, "Navigation leaves a playback panel covering the destination");
         Width = 1200; Height = 780;
+        var mini = new MiniPlayer(_ => Task.CompletedTask, () => { }, () => { });
+        try
+        {
+            mini.ShowAbove(this);
+            mini.UpdateLayout();
+            var toggle = (Button)mini.FindName("ToggleButton");
+            CheckInteraction(mini.IsVisible && toggle.ActualWidth == 30 &&
+                toggle.Template.FindName("RoundFeedback", toggle) is System.Windows.Shapes.Ellipse,
+                "Mini player did not load the shared playback control");
+        }
+        finally { mini.Close(); }
         if (Environment.GetCommandLineArgs().Contains("--hold-interface")) await Task.Delay(45000);
         await File.WriteAllTextAsync(Path.Combine(directory, "interface-check.txt"),
-            "PASS readable rendered card titles, real rounded image clipping, shelf navigation, visible keyboard cover action, narrow quick picks and search, no Load more control. Local fixture only.");
+            "PASS readable rendered card titles, real rounded image clipping, shelf navigation, visible keyboard cover action, narrow quick picks and search, no Load more control, shared mini player playback control. Local fixture only.");
         browserMode = false;
     }
 }

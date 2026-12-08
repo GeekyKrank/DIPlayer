@@ -138,23 +138,32 @@ public partial class MainWindow
                 UpdateYouTubeShelves(state.Url);
                 RefreshSearchSuggestionsFromYouTube();
             }
-            YouTubeEmpty.Visibility = youtubeItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            YouTubeEmpty.Visibility = youtubeItems.Count == 0 && YouTubeCollectionLoadMessage.Visibility != Visibility.Visible
+                ? Visibility.Visible : Visibility.Collapsed;
             if (!youtubeQueueView && !youtubeOpeningCollection) YouTubeStatus.Text = youtubeLoadingMore ? "Loading more…" : youtubeItems.Count > 0 ? $"{youtubeItems.Count} items · YouTube Music" : "Loading… If sign-in or consent is required, open Website.";
             if (state.IsAd) YouTubeStatus.Text = "YouTube advertisement · uBO Lite may not block every ad.";
-            YouTubePosition.IsEnabled = !state.IsAd && state.Duration > 0;
-            YouTubeNowTitle.Text = state.Title.Length > 0 ? state.Title : "YouTube Music";
-            YouTubeNowArtist.Text = state.Artist;
-            YouTubeViewCount.Text = state.Views ?? "";
-            YouTubeLikeCount.Text = state.LikeCount ?? "";
-            YouTubeViewStat.Visibility = !settings.ShowTrackStats || string.IsNullOrWhiteSpace(state.Views) ? Visibility.Collapsed : Visibility.Visible;
-            YouTubeLikeStat.Visibility = !settings.ShowTrackStats || string.IsNullOrWhiteSpace(state.LikeCount) ? Visibility.Collapsed : Visibility.Visible;
-            if (YouTubeNowArtwork.Url != state.Artwork) YouTubeNowArtwork.Url = state.Artwork;
+            if (youtubePendingTrack is { } pending &&
+                (DateTime.UtcNow >= pending.Expires || state.VideoId == pending.VideoId && !state.IsAd && !state.Buffering && state.Duration > 0 && state.Title.Length > 0))
+                ClearPendingYouTubeTrack();
+
+            if (youtubePendingTrack == null)
+            {
+                YouTubePosition.IsEnabled = !state.IsAd && state.Duration > 0;
+                var youtubeTitle = state.Title.Length > 0 ? state.Title : "YouTube Music";
+                if (YouTubeNowTitle.Text != youtubeTitle) { bool changed = YouTubeNowTitle.Text != "YouTube Music"; YouTubeNowTitle.Text = youtubeTitle; if (changed) SlideInTrackInfo(YouTubeNowInfo); }
+                YouTubeNowArtist.Text = state.Artist;
+                YouTubeViewCount.Text = state.Views ?? "";
+                YouTubeLikeCount.Text = state.LikeCount ?? "";
+                YouTubeViewStat.Visibility = !settings.ShowTrackStats || string.IsNullOrWhiteSpace(state.Views) ? Visibility.Collapsed : Visibility.Visible;
+                YouTubeLikeStat.Visibility = !settings.ShowTrackStats || string.IsNullOrWhiteSpace(state.LikeCount) ? Visibility.Collapsed : Visibility.Visible;
+                if (YouTubeNowArtwork.Url != state.Artwork) YouTubeNowArtwork.Url = state.Artwork;
+                ObserveProgressFrame(state);
+            }
             YouTubePlay.Content = state.Paused ? UI.Symbols.Play : UI.Symbols.Pause;
             YouTubeRepeat.Content = settings.RepeatMode == 2 ? UI.Symbols.RepeatOne : UI.Symbols.Repeat;
-            YouTubeRepeat.Foreground = settings.RepeatMode == 0 ? System.Windows.Media.Brushes.Gray : System.Windows.Media.Brushes.White;
-            YouTubeShuffle.Foreground = settings.Shuffle ? System.Windows.Media.Brushes.White : System.Windows.Media.Brushes.Gray;
-            YouTubeLike.Foreground = state.Liked ? System.Windows.Media.Brushes.White : System.Windows.Media.Brushes.Gray;
-            ObserveProgressFrame(state);
+            YouTubeRepeat.Foreground = settings.RepeatMode == 0 ? IdleIcon : System.Windows.Media.Brushes.White;
+            YouTubeShuffle.Foreground = settings.Shuffle ? System.Windows.Media.Brushes.White : IdleIcon;
+            YouTubeLike.Foreground = state.Liked ? LikedIcon : IdleIcon;
             if (!youtubeVolumeDragging) YouTubeVolume.Value = settings.Volume;
             SyncMiniPlayer();
             if(youtubeLyricsOpen) _ = Guard(()=>RefreshYouTubeLyrics());
@@ -190,6 +199,7 @@ public partial class MainWindow
     }
     void UpdateYouTubeShelves(string url)
     {
+        bool routeChanged = youtubeDisplayedUrl != url;
         ResetYouTubePagination(url);
         youtubeDisplayedUrl = url;
         SyncYouTubeNavigation();
@@ -202,7 +212,9 @@ public partial class MainWindow
         YouTubeArtistShelves.Visibility = artist ? Visibility.Visible : Visibility.Collapsed;
         bool collection = youtubeCollection != null && !artist && !youtubeQueueView;
         YouTubeCards.Visibility = artist || collection ? Visibility.Collapsed : Visibility.Visible;
-        YouTubeCollectionTable.Visibility=collection?Visibility.Visible:Visibility.Collapsed;
+        bool hasTracks = collection && youtubeItems.Count > 0;
+        YouTubeCollectionPlay.IsEnabled = hasTracks;
+        YouTubeCollectionTable.Visibility = hasTracks ? Visibility.Visible : Visibility.Collapsed;
         YouTubeCollectionTracks.ItemsSource=collection?youtubeItems.Where(i=>i.Kind=="Track").Select(i=>i with{Album=i.Album??(youtubeCollection!.Kind=="Album"?youtubeCollection.Title:null),ArtistName=i.ArtistName??youtubeCollectionArtistName}).ToArray():null;
         if (artist) { YouTubeCardsScroll.Visibility = Visibility.Visible; YouTubeShelvesScroll.Visibility = Visibility.Collapsed; }
         var shelves = youtubeItems.Where(item => !IsYouTubeRadio(item)).GroupBy(item => item.Section)
@@ -224,6 +236,7 @@ public partial class MainWindow
         if (!ReferenceEquals(YouTubeShelves.ItemsSource, youtubeShelves)) YouTubeShelves.ItemsSource = youtubeShelves;
         SyncYouTubeArtistPresentation();
         SyncYouTubeHomePresentation();
+        if (routeChanged) UI.Motion.Enter(YouTubeCardsScroll.IsVisible ? YouTubeCardsScroll : YouTubeShelvesScroll);
     }
     void YouTubeHeaderSizeChanged(object sender, SizeChangedEventArgs e) => SyncYouTubeHeader();
     void SyncYouTubeHeader()
@@ -315,6 +328,7 @@ public partial class MainWindow
             return;
         }
         ClosePlaybackPanelsForNavigation();
+        CancelYouTubeCollectionLoad();
         youtubeRequestedArtist = key.StartsWith("/channel/") || key.StartsWith("/browse/UC") || key.StartsWith("/@") ? heading : null;
         ResetYouTubePagination(uri.AbsoluteUri, true);
         RememberYouTubeView(CaptureYouTubeView());
@@ -364,7 +378,7 @@ public partial class MainWindow
     void YouTubeSeekPointer(double x)
     {
         YouTubePosition.Value = Math.Clamp((x - 9) / Math.Max(1, YouTubePosition.ActualWidth - 18), 0, 1) * YouTubePosition.Maximum;
-        YouTubeTime.Text = Format(YouTubePosition.Value) + " / " + Format(youtubeState?.Duration ?? 0);
+        SetFooterTime(true, YouTubePosition.Value, youtubeState?.Duration ?? 0);
     }
     void YouTubeSeekMove(object sender, MouseEventArgs e) { if (youtubeSeeking) { e.Handled = true; YouTubeSeekPointer(e.GetPosition(YouTubePosition).X); } }
     async void YouTubeSeekUp(object sender, MouseButtonEventArgs e)

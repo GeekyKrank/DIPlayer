@@ -183,7 +183,7 @@ public partial class MainWindow
     {
         equalizerRevision++;
         player.SetEqualizer(settings.EqualizerEnabled, settings.EqualizerGains, settings.EqualizerHeadroom);
-        YouTubeEqualizerButton.Foreground = EqualizerButton.Foreground = settings.EqualizerEnabled ? Brushes.White : Brushes.Gray;
+        YouTubeEqualizerButton.Foreground = EqualizerButton.Foreground = settings.EqualizerEnabled ? Brushes.White : IdleIcon;
         SyncEqualizerCurve();
         SyncEqualizerStatus();
         ObserveYouTubeEqualizer();

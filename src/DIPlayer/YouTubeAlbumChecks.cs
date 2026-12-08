@@ -36,7 +36,7 @@ public partial class MainWindow
             && !youtubeItems.Single(i => VideoIdFromWatchKey(i.Key) == "I84r8kog_jA").VideoAvailable,
             "Live album renderer data did not distinguish the clips from Go! audio");
         for (int i = 0; i < 60 && YouTubeCollectionArtwork.Source == null; i++) await Task.Delay(150);
-        CheckInteraction(AlbumBackdrop.IsVisible && !WallpaperLayer.IsVisible && !wallpaperTimer.IsEnabled
+        CheckInteraction(AlbumBackdrop.IsVisible && !WallpaperLayer.IsVisible && wallpaperPlayback == null
             && YouTubeCollectionArtwork.Source != null && ReferenceEquals(AlbumBackdropImage.Source, YouTubeCollectionArtwork.Source),
             "The live album did not replace the home wallpaper with its own cover");
         YouTubeCardsScroll.ScrollToTop(); UpdateLayout(); await Task.Delay(300); UpdateLayout();
@@ -86,7 +86,13 @@ public partial class MainWindow
         CheckInteraction(!snapshot.Items[3].IsVideo && snapshot.Items[3].VideoAvailable,
             "An audio recording with a video counterpart lost its label or was changed to a video card");
 
-        await ActivateYouTubeItem(new("/browse/MPREb_fixture", "Fixture album", "Album · ROCKET", "https://yt3.googleusercontent.com/older-small-cover", "Album"));
+        var opening = ActivateYouTubeItem(new("/browse/MPREb_fixture", "Fixture album", "Album · ROCKET", "https://yt3.googleusercontent.com/older-small-cover", "Album"));
+        CheckInteraction(YouTubeCollectionHeader.Visibility == Visibility.Visible && YouTubeCollectionTitle.Text == "Fixture album" &&
+            YouTubeCollectionLoadMessage.Visibility == Visibility.Visible && !YouTubeCollectionPlay.IsEnabled && youtubeItems.Count == 0,
+            "The album header waited for browser data");
+        await opening;
+        CheckInteraction(YouTubeCollectionLoadMessage.Visibility == Visibility.Collapsed && YouTubeCollectionPlay.IsEnabled,
+            "Album loading controls did not switch to the loaded state");
         youtubeMoreExhausted = true;
         CheckInteraction(youtubeCollection?.Artwork == cover && youtubeItems.All(i => i.Artwork == cover),
             "Official album did not replace every per-track thumbnail with the header artwork");
@@ -100,7 +106,7 @@ public partial class MainWindow
         var backdropImage = new DrawingImage(backdropArt); backdropImage.Freeze();
         YouTubeCollectionArtwork.Source = backdropImage;
         UpdateLayout(); await Task.Delay(50);
-        CheckInteraction(AlbumBackdrop.IsVisible && !WallpaperLayer.IsVisible && !wallpaperTimer.IsEnabled
+        CheckInteraction(AlbumBackdrop.IsVisible && !WallpaperLayer.IsVisible && wallpaperPlayback == null
             && ReferenceEquals(AlbumBackdropImage.Source, backdropImage)
             && AlbumBackdropImage.RenderTransform is ScaleTransform { ScaleX: > 1, ScaleY: > 1 }
             && AlbumBackdropImage.Effect is System.Windows.Media.Effects.BlurEffect { Radius: >= 40 },
@@ -147,6 +153,12 @@ public partial class MainWindow
         YouTubeCollectionArtwork.Source = backdropImage;
         CheckInteraction(AlbumBackdrop.IsVisible && ReferenceEquals(AlbumBackdropImage.Source, backdropImage),
             "Back from the queue did not restore the album background");
+        var pending = ActivateYouTubeItem(new("/browse/MPREb_pending", "Unloaded album", "Album", null, "Album"));
+        CheckInteraction(YouTubeBackButton.IsEnabled && youtubeItems.Count == 0, "Back was disabled while loading an album");
+        YouTubeCollectionBack(this, new RoutedEventArgs());
+        await pending;
+        CheckInteraction(YouTubeCollectionTitle.Text == "Fixture album" && youtubeItems.Count > 0 &&
+            YouTubeCollectionLoadMessage.Visibility == Visibility.Collapsed, "Canceled album replaced the restored page");
         var originalAlbum = youtubeCollection!;
         youtubeCollection = originalAlbum with { Artwork = "https://yt3.googleusercontent.com/second-album=w544-h544" };
         YouTubeCollectionArtwork.Url = youtubeCollection.Artwork;

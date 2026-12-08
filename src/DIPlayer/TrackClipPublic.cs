@@ -208,6 +208,11 @@ public partial class MainWindow
     async Task MoveClipTrack(string action)
     {
         if (!clipMode) return;
+        if (action == "previous" && CanRestartFirstYouTubeTrack)
+        {
+            await RestartFirstYouTubeTrack();
+            return;
+        }
         if (publicClipSong is not { } previous)
         {
             await RunYouTubeControl(action);

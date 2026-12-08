@@ -171,7 +171,7 @@ public sealed class LibraryStore : IDisposable
             list = r.GetString(0);
             pos = r.GetInt64(1);
         }
-        using var target = Command("SELECT id,position FROM entries WHERE playlist=$list AND position " + (direction < 0 ? "<" : ">") + " $pos ORDER BY position " + (direction < 0 ? "DESC" : "ASC") + " LIMIT 1", ("$list", list), ("$pos", pos));
+        using var target = Command("SELECT id,position FROM entries WHERE playlist=$list AND NOT EXISTS(SELECT 1 FROM hidden_entries h WHERE h.entry=entries.id) AND position " + (direction < 0 ? "<" : ">") + " $pos ORDER BY position " + (direction < 0 ? "DESC" : "ASC") + " LIMIT 1", ("$list", list), ("$pos", pos));
         long other, otherPos;
         using (var r = target.ExecuteReader())
         {

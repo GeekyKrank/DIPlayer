@@ -9,6 +9,7 @@ namespace DIPlayer;
 
 public sealed record PlaylistCard(string Id, string Name, int Count, string? Cover1, string? Cover2, string? Cover3, string? Cover4, System.Windows.Media.ImageSource? CustomCover = null, bool Complete = true)
 {
+    public string SidebarLabel => Count < 0 ? "Playlist · YouTube Music" : Complete ? $"Playlist · {Count} tracks" : "Import incomplete";
     public string CountLabel => $"{Count} tracks";
     public string StatusLabel => Complete ? "Playlist" : "Import incomplete";
     public string? SingleCover => Cover1;
@@ -119,10 +120,10 @@ public partial class MainWindow
     void ApplyLibraryView()
     {
         PlaylistSortButton.Content = settings.OldestPlaylistsFirst ? UI.Symbols.SortUp : UI.Symbols.SortDown;
-        PlaylistSortButton.ToolTip = settings.OldestPlaylistsFirst ? "Oldest playlists first � click for newest" : "Newest playlists first � click for oldest";
+        PlaylistSortButton.ToolTip = settings.OldestPlaylistsFirst ? "Oldest playlists first · click for newest" : "Newest playlists first · click for oldest";
         System.Windows.Automation.AutomationProperties.SetName(PlaylistSortButton, (string)PlaylistSortButton.ToolTip);
         bool table = settings.LibraryTableView;
-        PlaylistCards.ItemTemplate = (DataTemplate)FindResource(table ? "PlaylistTableTemplate" : "PlaylistCardTemplate");
+        PlaylistCards.ItemTemplate = (DataTemplate)FindResource(table ? "PlaylistTableTemplate" : settings.AeroTheme ? "AeroPlaylistCardTemplate" : "PlaylistCardTemplate");
         PlaylistCards.ItemsPanel = (ItemsPanelTemplate)FindResource(table ? "PlaylistTablePanel" : "PlaylistCardPanel");
         PlaylistCards.ItemContainerStyle = (Style)FindResource(table ? "PlaylistTableItem" : "PlaylistCardItem");
         PlaylistTableHeading.Visibility = table ? Visibility.Visible : Visibility.Collapsed;
@@ -154,11 +155,15 @@ public partial class MainWindow
     {
         if (PlaylistSummary == null || LibraryBar == null) return;
         bool detail = view == "library" && !libraryOverview;
+        bool aeroDetail = detail && settings.AeroTheme;
         PlaylistBack.Visibility = detail ? Visibility.Visible : Visibility.Collapsed;
         SearchHeader.Margin = new Thickness(detail && ActualWidth < 950 ? 110 : 22, 6, 130, 12);
-        bool wide = detail && ActualWidth >= 950;
+        bool wide = detail && !aeroDetail && ActualWidth >= 950;
         TrackContent.Margin = new Thickness(0, wide ? 10 : 0, 0, 0);
-        Heading.Visibility = wide ? Visibility.Collapsed : Visibility.Visible;
+        Heading.Visibility = wide || aeroDetail ? Visibility.Collapsed : Visibility.Visible;
+        AeroPlaylistHeader.Visibility = aeroDetail ? Visibility.Visible : Visibility.Collapsed;
+        AeroTrackColumns.Visibility = settings.AeroTheme ? Visibility.Visible : Visibility.Collapsed;
+        CompactPlaylistActions.Visibility = aeroDetail ? Visibility.Collapsed : Visibility.Visible;
         var actionHost = wide ? SummaryPlaylistActions : CompactPlaylistActions;
         if (!ReferenceEquals(LibraryBar.Parent, actionHost))
         {
@@ -167,11 +172,14 @@ public partial class MainWindow
         }
         PlaylistSummary.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
         PlaylistSummaryColumn.Width = new GridLength(wide ? 254 : 0);
-        CompactPlayAll.Visibility = detail && !wide ? Visibility.Visible : Visibility.Collapsed;
+        CompactPlayAll.Visibility = detail && !wide && !aeroDetail ? Visibility.Visible : Visibility.Collapsed;
     }
     void UpdatePlaylistSummary(PlaylistHeader? header)
     {
         DetailCover.Content = header == null ? null : MakeCard(header);
+        AeroDetailCover.Content = DetailCover.Content;
+        AeroDetailName.Text = header?.Name ?? "Playlist";
+        AeroDetailCount.Text = header == null ? "" : $"· {header.Count} songs" + (header.Complete ? "" : " · import incomplete");
         DetailName.Text = header?.Name ?? "Playlist";
         DetailCount.Text = header == null ? "" : $"{header.Count} tracks" + (header.Complete ? "" : " · import incomplete");
     }

@@ -36,15 +36,26 @@ public sealed class Settings
     public int ArtworkQuality { get; set; }
     public bool CompactRows { get; set; }
     public bool ShowTrackStats { get; set; }
+    public bool AeroTheme { get; set; }
     public Dictionary<string, double> LyricsOffsets { get; set; } = [];
     static string FilePath => Path.Combine(LibraryStore.DataDirectory, "settings.json");
     public static Settings Load()
     {
+        Settings settings;
         try
         {
-            return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new();
+            settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new();
         }
-        catch (Exception e) when (e is IOException or JsonException) { return new(); }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or NotSupportedException) { return new(); }
+        // A hand-edited or partially written file can contain explicit nulls; never let
+        // them reach the UI as NullReferenceExceptions.
+        settings.SearchHistorySC ??= [];
+        settings.SearchHistoryYT ??= [];
+        settings.EqualizerGains ??= new double[6];
+        settings.EqualizerPresetName ??= "flat";
+        settings.LyricsOffsets ??= [];
+        if (!double.IsFinite(settings.StartupVolume)) settings.StartupVolume = .6;
+        return settings;
     }
     public void Save()
     {

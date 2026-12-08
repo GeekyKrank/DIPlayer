@@ -20,6 +20,7 @@ public partial class MainWindow
     void OpenTrackLyrics(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
+        if (browserMode && youtubePendingTrack != null) return;
         if (!youtubeLyricsOpen) ToggleYouTubeLyrics(sender, new RoutedEventArgs());
     }
     async void OpenLyricsArtist(object sender, MouseButtonEventArgs e)
@@ -172,7 +173,12 @@ public partial class MainWindow
         }
         if (DiagnosticLibraryDirectory() == null) _ = Guard(() => { settings.Save(); return Task.CompletedTask; });
     }
-    void LyricsScreenVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => SyncTrackBackdrop();
+    void LyricsScreenVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        SyncTrackBackdrop();
+        SyncWallpaper();
+        EnsureProgressFrames();
+    }
     void SyncTrackBackdrop()
     {
         if (LyricsBackdrop == null) return;
@@ -182,6 +188,8 @@ public partial class MainWindow
         else if (youtubeLyricsTimerReady) youtubeLyricsTimer.Start();
         // Keep drifting through the closing fade (no snap), but idle while a video covers the screen.
         bool animate = shown && !clipMode && settings.MotionEnabled && settings.SoftBackdrop;
+        // Mid-flight the cached screen must stay still; the drift starts once it has landed.
+        if (trackScreenMorphing && animate) return;
         UI.CoverMotion.Start(LyricsBackdrop, animate);
         if (!animate) { LyricsPulse.Opacity = 0; StopVisualEnergy(); }
     }

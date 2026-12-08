@@ -46,6 +46,10 @@ internal static class ArtworkViewportScheduler
         readonly Dictionary<int, WeakReference<Artwork>> images = [];
         readonly List<WeakReference<Window>> windows = [];
         int nextId;
+        // Window.LayoutUpdated fires for every layout pass anywhere in the window, including
+        // ~30 progress-bar updates per second during playback. Those passes only need a slow
+        // safety refresh; scrolling, resizing and visibility changes still refresh quickly.
+        static readonly TimeSpan Quick = TimeSpan.FromMilliseconds(80), Relaxed = TimeSpan.FromMilliseconds(400);
 
         internal Monitor(Dispatcher dispatcher)
         {
@@ -61,7 +65,7 @@ internal static class ArtworkViewportScheduler
             {
                 windows.Add(new(window));
                 window.LayoutUpdated += LayoutChanged;
-                window.StateChanged += LayoutChanged;
+                window.StateChanged += StateChanged;
                 window.IsVisibleChanged += VisibilityChanged;
                 window.Closed += Closed;
             }
@@ -72,13 +76,17 @@ internal static class ArtworkViewportScheduler
             images.Remove(id);
             if (images.Count == 0) timer.Stop();
         }
-        void LayoutChanged(object? sender, EventArgs args) => Request();
+        void LayoutChanged(object? sender, EventArgs args)
+        {
+            if (images.Count > 0 && !timer.IsEnabled) { timer.Interval = Relaxed; timer.Start(); }
+        }
+        void StateChanged(object? sender, EventArgs args) => Request();
         void VisibilityChanged(object sender, DependencyPropertyChangedEventArgs args) => Request();
         void Closed(object? sender, EventArgs args)
         {
             if (sender is Window window)
             {
-                window.LayoutUpdated -= LayoutChanged; window.StateChanged -= LayoutChanged;
+                window.LayoutUpdated -= LayoutChanged; window.StateChanged -= StateChanged;
                 window.IsVisibleChanged -= VisibilityChanged; window.Closed -= Closed;
             }
             windows.RemoveAll(reference => !reference.TryGetTarget(out var value) || ReferenceEquals(value, sender));
@@ -88,7 +96,9 @@ internal static class ArtworkViewportScheduler
         {
             if (dispatcher.HasShutdownStarted) return;
             if (!dispatcher.CheckAccess()) { dispatcher.BeginInvoke(Request, DispatcherPriority.Background); return; }
-            if (images.Count > 0 && !timer.IsEnabled) timer.Start();
+            if (images.Count == 0) return;
+            // Setting Interval restarts a running timer, so a pending relaxed pass becomes quick.
+            if (!timer.IsEnabled || timer.Interval != Quick) { timer.Interval = Quick; timer.Start(); }
         }
         void Refresh()
         {

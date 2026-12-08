@@ -546,6 +546,11 @@ public partial class MainWindow
             },
             playback() { return { Position: video.currentTime, Paused: video.paused, Buffering: video.readyState < 3 || video.seeking }; },
             togglePlayback,
+            restart() {
+              seekTo(0);
+              if (video.paused) video.play().catch(() => {});
+              return true;
+            },
             pause() { video.pause(); },
             setVolume(value) { video.volume = value; },
             setLoop(value) { video.loop = value; },

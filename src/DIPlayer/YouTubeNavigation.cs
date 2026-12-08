@@ -24,7 +24,7 @@ public partial class MainWindow
 
     void SyncYouTubeNavigation()
     {
-        YouTubeBackButton.IsEnabled = youtubeHistory.Count > 0 && !youtubeOpeningCollection;
+        YouTubeBackButton.IsEnabled = youtubeHistory.Count > 0;
         YouTubeClearQueue.Visibility = youtubeQueueView ? Visibility.Visible : Visibility.Collapsed;
         YouTubeClearQueue.IsEnabled = youtubeQueue.Tracks.Count > 0;
         YouTubeEmpty.Text = youtubeQueueView ? "Queue is empty" : "Search for music, or sign in to access your library.";
@@ -40,7 +40,8 @@ public partial class MainWindow
 
     void YouTubeCollectionBack(object sender, RoutedEventArgs e)
     {
-        if (youtubeOpeningCollection || youtubeHistory.Count == 0) return;
+        if (youtubeHistory.Count == 0) return;
+        CancelYouTubeCollectionLoad();
         ClosePlaybackPanelsForNavigation();
         var previous = youtubeHistory[^1];
         youtubeHistory.RemoveAt(youtubeHistory.Count - 1);
@@ -49,6 +50,7 @@ public partial class MainWindow
         youtubeCollection = previous.Collection;
         youtubeArtistPage = previous.ArtistPage;
         youtubeCollectionArtistName=previous.CollectionArtist;
+        bool leftQueue = youtubeQueueView && !previous.Queue;
         youtubeQueueView = previous.Queue;
         youtubeItems.Clear();
         if (previous.Queue) foreach (var track in youtubeQueue.Tracks) youtubeItems.Add(new(track.Id, track.Title, track.Artist, track.Artwork, "Track"));
@@ -64,6 +66,7 @@ public partial class MainWindow
             YouTubeCardsScroll.Visibility = Visibility.Visible;
             YouTubeShelvesScroll.Visibility = Visibility.Collapsed;
         }
+        if (leftQueue) UI.Motion.Enter(YouTubeCardsScroll.IsVisible ? YouTubeCardsScroll : YouTubeShelvesScroll);
         YouTubeStatus.Text = youtubeItems.Count + " items · YouTube Music";
         YouTubeEmpty.Visibility = youtubeItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Dispatcher.BeginInvoke(() =>

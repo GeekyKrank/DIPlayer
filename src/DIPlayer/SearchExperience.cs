@@ -64,6 +64,7 @@ public partial class MainWindow
         list.SelectedIndex=-1;
         popup.PlacementTarget=SearchInput;
         popup.Width=Math.Max(220,SearchInput.ActualWidth);
+        popup.PopupAnimation = UI.Motion.Active(this) ? PopupAnimation.Fade : PopupAnimation.None;
         popup.IsOpen=list.Items.Count>0&&SearchInput.IsVisible;
     }
     bool HandleSearchSuggestionKey(KeyEventArgs e)

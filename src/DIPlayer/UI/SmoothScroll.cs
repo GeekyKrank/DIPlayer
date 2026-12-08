@@ -44,7 +44,7 @@ public static class SmoothScroll
     }
 
     public static bool Enabled(DependencyObject? element) =>
-        element != null && Motion.GetEnabled(element) && SystemParameters.ClientAreaAnimation;
+        element != null && Motion.GetEnabled(element);
 
     public static double WheelDistance(ScrollViewer viewer) => SystemParameters.WheelScrollLines < 0
         ? viewer.ViewportHeight : Math.Max(1, SystemParameters.WheelScrollLines) * 32;

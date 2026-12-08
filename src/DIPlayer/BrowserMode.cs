@@ -215,7 +215,8 @@ public partial class MainWindow
         youtubeQueueVideoIds.Clear(); youtubeSelectedVideoId = null;
           youtubeAlbumArtwork.Clear();
         youtubeExpectedRoute = null;
-        youtubeKeepCards = youtubeOpeningCollection = false; youtubeCollection = null; youtubeHistory.Clear(); youtubeDisplayedUrl = "https://music.youtube.com/";
+        CancelYouTubeCollectionLoad(); ClearPendingYouTubeTrack();
+        youtubeKeepCards = false; youtubeCollection = null; youtubeHistory.Clear(); youtubeDisplayedUrl = "https://music.youtube.com/";
         YouTubeCollectionHeader.Visibility = Visibility.Collapsed;
         youtubeState = null; youtubeItems.Clear(); youtubeItemsSignature = ""; youtubeWebsiteVisible = false; youtubeReturningFromSignIn = false;
         YouTubeNativePanel.Visibility = Visibility.Collapsed;

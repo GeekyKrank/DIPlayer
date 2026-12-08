@@ -9,13 +9,7 @@ namespace DIPlayer;
 public partial class MainWindow
 {
     const int WallpaperFps = 24;
-    readonly DispatcherTimer wallpaperTimer = new(DispatcherPriority.Background)
-    {
-        Interval = TimeSpan.FromMilliseconds(1000d / WallpaperFps)
-    };
-    readonly Stopwatch wallpaperClock = new();
-    ZipArchive? wallpaperArchive;
-    ZipArchiveEntry[] wallpaperFrames = [];
+    CancellationTokenSource? wallpaperPlayback;
     int wallpaperFrame = -1;
     bool wallpaperUnavailable;
     string? albumBackdropArtwork;
@@ -36,6 +30,13 @@ public partial class MainWindow
 
     void SyncWallpaper()
     {
+        if (settings.AeroTheme)
+        {
+            AlbumBackdrop.Visibility = WallpaperLayer.Visibility = Visibility.Collapsed;
+            StopWallpaper();
+            SyncAeroChrome();
+            return;
+        }
         bool album = browserMode && !youtubeQueueView && youtubeCollection is { Kind: "Album", Artwork.Length: > 0 };
         string? artwork = album ? youtubeCollection!.Artwork : null;
         if (artwork != albumBackdropArtwork)
@@ -52,56 +53,87 @@ public partial class MainWindow
             StopWallpaper();
             return;
         }
+        if (YouTubeLyricsOverlay.IsVisible)
+        {
+            // Keep the last frame for the lyrics fade-out, but release the decoder.
+            StopWallpaper(keepFrame: true);
+            return;
+        }
+        if (wallpaperUnavailable || wallpaperPlayback != null) return;
 
-        if (wallpaperUnavailable || wallpaperArchive != null) return;
+        var playback = new CancellationTokenSource();
+        wallpaperPlayback = playback;
+        _ = PlayWallpaperAsync(playback, wallpaperFrame);
+    }
+
+    async Task PlayWallpaperAsync(CancellationTokenSource playback, int lastFrame)
+    {
         try
         {
-            var path = Path.Combine(AppContext.BaseDirectory, "Assets", "liquid-backdrop.zip");
-            wallpaperArchive = ZipFile.OpenRead(path);
-            wallpaperFrames = wallpaperArchive.Entries.OrderBy(frame => frame.Name, StringComparer.Ordinal).ToArray();
-            if (wallpaperFrames.Length == 0) throw new InvalidDataException("No wallpaper frames");
-            wallpaperClock.Restart();
-            DrawWallpaperFrame();
-            if (wallpaperArchive != null) wallpaperTimer.Start();
+            await Task.Run(() => DecodeWallpaperAsync(lastFrame, playback.Token), playback.Token);
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (OperationCanceledException) when (playback.IsCancellationRequested) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or FileFormatException)
         {
-            wallpaperUnavailable = true;
-            StopWallpaper();
+            if (ReferenceEquals(wallpaperPlayback, playback))
+            {
+                wallpaperPlayback = null;
+                wallpaperUnavailable = true;
+                StopWallpaper();
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(wallpaperPlayback, playback)) wallpaperPlayback = null;
+            playback.Dispose();
         }
     }
 
-    void DrawWallpaperFrame()
+    async Task DecodeWallpaperAsync(int lastFrame, CancellationToken cancellation)
     {
-        if (wallpaperFrames.Length == 0) return;
-        int index = (int)(wallpaperClock.Elapsed.TotalSeconds * WallpaperFps % wallpaperFrames.Length);
-        if (index == wallpaperFrame) return;
-        try
+        string path = Path.Combine(AppContext.BaseDirectory, "Assets", "liquid-backdrop.zip");
+        using var archive = ZipFile.OpenRead(path);
+        var frames = archive.Entries.Where(entry => entry.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(entry => entry.Name, StringComparer.Ordinal).ToArray();
+        if (frames.Length == 0) throw new InvalidDataException("No wallpaper frames");
+
+        using var bytes = new MemoryStream();
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(1000d / WallpaperFps));
+        var clock = Stopwatch.StartNew();
+        int start = lastFrame < 0 ? 0 : (lastFrame + 1) % frames.Length;
+        int previous = -1;
+        do
         {
-            using var frame = wallpaperFrames[index].Open();
-            using var bytes = new MemoryStream();
-            frame.CopyTo(bytes);
+            cancellation.ThrowIfCancellationRequested();
+            int index = (start + (int)(clock.Elapsed.TotalSeconds * WallpaperFps % frames.Length)) % frames.Length;
+            if (index == previous) continue;
+
+            bytes.SetLength(0);
+            using (var frame = frames[index].Open()) frame.CopyTo(bytes);
             bytes.Position = 0;
-            WallpaperVideo.Source = BitmapFrame.Create(bytes, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-            WallpaperPhoto.Visibility = Visibility.Collapsed;
-            wallpaperFrame = index;
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or NotSupportedException)
-        {
-            wallpaperUnavailable = true;
-            StopWallpaper();
-        }
+            var image = BitmapFrame.Create(bytes, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            image.Freeze();
+
+            // Backpressure keeps at most one decoded frame waiting for the UI.
+            await Dispatcher.InvokeAsync(() =>
+            {
+                WallpaperVideo.Source = image;
+                WallpaperPhoto.Visibility = Visibility.Collapsed;
+                wallpaperFrame = index;
+            }, DispatcherPriority.Background, cancellation).Task.ConfigureAwait(false);
+            previous = index;
+        } while (await timer.WaitForNextTickAsync(cancellation).ConfigureAwait(false));
     }
 
-    void StopWallpaper()
+    void StopWallpaper(bool keepFrame = false)
     {
-        wallpaperTimer.Stop();
-        wallpaperClock.Stop();
+        var playback = wallpaperPlayback;
+        wallpaperPlayback = null;
+        playback?.Cancel();
+        if (keepFrame) return;
+
         WallpaperVideo.Source = null;
         WallpaperPhoto.Visibility = Visibility.Visible;
-        wallpaperArchive?.Dispose();
-        wallpaperArchive = null;
-        wallpaperFrames = [];
         wallpaperFrame = -1;
     }
 }

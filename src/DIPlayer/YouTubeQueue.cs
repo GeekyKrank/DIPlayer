@@ -11,19 +11,20 @@ public partial class MainWindow
     readonly HashSet<string> youtubeQueueVideoIds = new(StringComparer.Ordinal);
     string? youtubeSelectedVideoId;
     bool youtubeQueueView, youtubeAdvancing, youtubeQueueCleared;
-    void SeedYouTubeQueue(string key)
+    void SeedYouTubeQueue(string key, IEnumerable<YouTubeItem>? source = null)
     {
-        if (youtubeQueueView && youtubeQueue.Tracks.Any(t => t.Id == key))
+        if (source == null && youtubeQueueView && youtubeQueue.Tracks.Any(t => t.Id == key))
         {
             youtubeQueue.Index = youtubeQueue.Tracks.FindIndex(t => t.Id == key);
             return;
         }
-        var tracks = youtubeItems.Where(item => item.Kind == "Track").Select(item => new Track(item.Key, item.Title, item.Subtitle, 0, item.Artwork, "https://music.youtube.com" + item.Key, "playable")).ToList();
+        var items = source ?? youtubeItems;
+        var tracks = items.Where(item => item.Kind == "Track").Select(item => new Track(item.Key, item.Title, item.Subtitle, 0, item.Artwork, "https://music.youtube.com" + item.Key, "playable")).ToList();
         int index = tracks.FindIndex(t => t.Id == key);
         if (index < 0) return;
         youtubeQueueCleared = false;
         youtubeQueueVideoIds.Clear();
-        foreach (var video in youtubeItems.Where(item => item.Kind == "Track" && item.IsVideo))
+        foreach (var video in items.Where(item => item.Kind == "Track" && item.IsVideo))
             if (VideoIdFromWatchKey(video.Key) is { } id) youtubeQueueVideoIds.Add(id);
         youtubeQueue.Tracks.Clear(); youtubeQueue.Tracks.AddRange(tracks); youtubeQueue.Index = index; youtubeQueue.ResetNavigation();
     }
@@ -32,7 +33,14 @@ public partial class MainWindow
         if (musicBrowser?.CoreWebView2 == null) return;
         if (clipMode && publicClipBrowser?.CoreWebView2 is { } clip)
             await clip.ExecuteScriptAsync("window.__diplayerClip?.setLoop(" + (settings.RepeatMode == 2 && !youtubeQueueCleared ? "true" : "false") + ")");
-        await musicBrowser.CoreWebView2.ExecuteScriptAsync("window.__diplayerNativeQueue=" + (youtubeQueue.Tracks.Count > 0 || youtubeQueueCleared ? "true" : "false") + ";window.__diplayerRepeatOne=" + (settings.RepeatMode == 2 && !youtubeQueueCleared ? "true" : "false") + ";(()=>{const v=document.querySelector('video');if(v)v.loop=" + (settings.RepeatMode == 2 && !youtubeQueueCleared ? "true" : "false") + ";})()");
+        await musicBrowser.CoreWebView2.ExecuteScriptAsync(YouTubeQueueScript());
+    }
+    string YouTubeQueueScript()
+    {
+        string owned = youtubeQueue.Tracks.Count > 0 || youtubeQueueCleared ? "true" : "false";
+        string repeat = settings.RepeatMode == 2 && !youtubeQueueCleared ? "true" : "false";
+        return "window.__diplayerNativeQueue=" + owned + ";window.__diplayerRepeatOne=" + repeat +
+            ";(()=>{const v=document.querySelector('video');if(v)v.loop=" + repeat + ";})();";
     }
     async Task ReleaseYouTubeQueueOwnership()
     {
@@ -43,6 +51,37 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
     }
+    bool CanRestartFirstYouTubeTrack => !youtubeWebsiteVisible && !youtubeQueueCleared &&
+        !settings.Shuffle && youtubeQueue.Index == 0 && youtubeQueue.Current != null;
+
+    async Task RestartFirstYouTubeTrack()
+    {
+        if (youtubePendingTrack != null || musicBrowser?.CoreWebView2 is not { } core) return;
+        int generation = browserGeneration;
+        var first = youtubeQueue.Current;
+        var clip = clipMode ? publicClipBrowser?.CoreWebView2 : null;
+        string? expected = (clipMode ? clipNativeMedia : null) ?? VideoIdFromWatchKey(first?.Id);
+        string result = clip != null
+            ? await clip.ExecuteScriptAsync("window.__diplayerClip?.restart()")
+            : await core.ExecuteScriptAsync($$"""
+                (() => {
+                  const expected = {{JsonSerializer.Serialize(expected)}};
+                  const video = document.querySelector('video');
+                  if (!video || !Number.isFinite(video.duration) ||
+                      document.querySelector('.ad-showing,.ad-interrupting')) return false;
+                  const actual = document.getElementById('movie_player')?.getVideoData?.()?.video_id ||
+                    new URL(location.href).searchParams.get('v');
+                  if (expected && actual && expected !== actual) return false;
+                  video.currentTime = 0;
+                  if (video.paused) video.play().catch(() => {});
+                  return true;
+                })()
+                """);
+        if (result != "true" || generation != browserGeneration || youtubeQueue.Current != first || youtubePendingTrack != null) return;
+        SeekProgressFrame(0);
+        await RefreshYouTubeNative();
+    }
+
     async Task AdvanceYouTube(int direction)
     {
         if (youtubeAdvancing || youtubeQueueCleared || musicBrowser?.CoreWebView2 == null) return;
@@ -53,6 +92,11 @@ public partial class MainWindow
             if (youtubeWebsiteVisible || youtubeQueue.Tracks.Count == 0)
             {
                 await musicBrowser.CoreWebView2.ExecuteScriptAsync(YouTubeBridge.Command(direction > 0 ? "next" : "previous"));
+                return;
+            }
+            if (direction < 0 && CanRestartFirstYouTubeTrack)
+            {
+                await RestartFirstYouTubeTrack();
                 return;
             }
             var nextTrack = youtubeQueue.Navigate(direction, settings.RepeatMode == 1, settings.Shuffle);
@@ -87,6 +131,7 @@ public partial class MainWindow
     void DisplayYouTubeQueue()
     {
         ClosePlaybackPanelsForNavigation();
+        CancelYouTubeCollectionLoad();
         RememberYouTubeView(CaptureYouTubeView());
         youtubeQueueView = true; YouTubeHeading.Text = "YouTube Music queue";
         SyncYouTubeNavigation();
@@ -98,6 +143,7 @@ public partial class MainWindow
         foreach (var track in youtubeQueue.Tracks) youtubeItems.Add(new(track.Id, track.Title, track.Artist, track.Artwork, "Track"));
         YouTubeEmpty.Visibility = youtubeItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         YouTubeStatus.Text = $"{youtubeItems.Count} tracks · YouTube Music queue";
+        UI.Motion.Enter(YouTubeCardsScroll);
     }
     async void ClearYouTubeQueue(object sender, RoutedEventArgs e)
     {

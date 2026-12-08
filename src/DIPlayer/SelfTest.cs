@@ -48,6 +48,7 @@ public partial class MainWindow
             }
             if (args.Contains("--visual-only"))
             {
+                if (args.Contains("--check-aero")) await VerifyAeroTheme(directory, args.Contains("--aero-youtube"));
                 if (args.Contains("--check-wallpaper")) await VerifyWallpaper(directory);
                 if (args.Contains("--check-preferences")) await VerifyPreferencesExperience(directory);
                 if (args.Contains("--check-artwork-performance")) await VerifyArtworkPerformance(directory);

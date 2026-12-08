@@ -159,6 +159,13 @@ public static class YouTubeBridge
         })()
         """;
     public static readonly string PlaybackSnapshot=Snapshot.Replace("const readCatalog=true;","const readCatalog=false;",StringComparison.Ordinal);
+    internal static readonly string CollectionSnapshot = Snapshot.Replace("const readCatalog=true;", """
+          const readCatalog=true;
+          const hasHeader=Array.from(document.querySelectorAll('ytmusic-detail-header-renderer,ytmusic-responsive-header-renderer,ytmusic-immersive-header-renderer,ytmusic-visual-header-renderer'))
+            .some(el=>el.getClientRects().length&&!el.closest('[hidden]')&&el.querySelector('.title')?.textContent.trim());
+          if(!hasHeader)return null;
+        """, StringComparison.Ordinal);
+
     public static string Navigate(string key)
     {
         string encoded = JsonSerializer.Serialize(key);
@@ -175,7 +182,9 @@ public static class YouTubeBridge
                 previous=previous||new URL(location.href).searchParams.get('v');
                 if(u.searchParams.get('v')!==previous)document.querySelector('video')?.pause();
               }
-              const match=Array.from(document.querySelectorAll('a[href]')).find(a=>{try{const v=new URL(a.getAttribute('href'),location.origin+'/');return v.pathname+v.search===u.pathname+u.search;}catch{return false;}});
+              const path=u.pathname+u.search;
+              const match=document.querySelector('a[href="'+CSS.escape(path)+'"],a[href="'+CSS.escape(u.href)+'"]')
+                ||Array.from(document.querySelectorAll('a[href]')).find(a=>{try{const v=new URL(a.getAttribute('href'),location.origin+'/');return v.pathname+v.search===path;}catch{return false;}});
               if(match){match.click();return true;}
               let endpoint;
               if(u.pathname==='/search')endpoint={searchEndpoint:{query:u.searchParams.get('q')||''}};

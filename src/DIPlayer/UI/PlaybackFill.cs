@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 
 namespace DIPlayer.UI;
 
@@ -20,7 +19,6 @@ public sealed class PlaybackFill : FrameworkElement
     {
         var view = (PlaybackFill)target;
         double fraction = double.IsFinite(view.Position) && double.IsFinite(view.Duration) && view.Duration > 0 ? Math.Clamp(view.Position / view.Duration, 0, 1) : 0;
-        view.BeginAnimation(FractionProperty, null);
         view.SetValue(FractionProperty, fraction);
     }
     protected override void OnRender(DrawingContext context) => context.DrawRectangle(fill, null, new Rect(0, 0, FilledWidth, ActualHeight));

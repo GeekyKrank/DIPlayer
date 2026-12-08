@@ -59,7 +59,7 @@ public partial class MainWindow
             CheckInteraction(settings.SearchHistoryYT.SequenceEqual(new[]{"YouTube only request"}),"SoundCloud request changed YouTube search history");
             CloseSearchSuggestions();searchHistorySaveTimer.Stop();searchCancel?.Cancel();
             await VerifyAccountAndPlaybackSnapshot(directory);
-            await File.WriteAllTextAsync(Path.Combine(directory,"search-experience-check.txt"),"PASS local fixtures: track/artist/recent suggestions, Up/Down/Enter/Escape, exactly one selected SoundCloud query, service-separated history, navbar account avatar, full/lite snapshot separation. All browser requests intercepted.");
+            await File.WriteAllTextAsync(Path.Combine(directory,"search-experience-check.txt"),"PASS local fixtures: track/artist/recent suggestions, Up/Down/Enter/Escape, exactly one selected SoundCloud query, service-separated history, navbar account avatar, full/lite snapshot separation. Instant album and track feedback, Back during album loading and restart of the first track. All browser requests intercepted.");
         }
         finally
         {
@@ -111,6 +111,7 @@ public partial class MainWindow
         CheckInteraction(await core.ExecuteScriptAsync("window.fixturePausedBeforeNavigate===true") == "true", "Old recording was not stopped before switching tracks");
         await core.ExecuteScriptAsync(YouTubeBridge.Navigate("/watch?v=old-fixture"));
         CheckInteraction(await core.ExecuteScriptAsync("window.fixturePauses===1") == "true", "Selecting the current recording unexpectedly paused it");
+        await VerifyFastYouTubeTrackStart(core);
         await core.ExecuteScriptAsync("(()=>{const original=document.querySelectorAll.bind(document);document.querySelectorAll=selector=>{if(/ytmusic-responsive-list|ytmusic-carousel|ytmusic-detail-header|ytmusic-immersive-header/.test(selector))throw new Error('catalog read in lightweight snapshot');return original(selector);};})()");
         var light=JsonSerializer.Deserialize<YouTubeState>(await core.ExecuteScriptAsync(YouTubeBridge.PlaybackSnapshot));
         CheckInteraction(light is {Items.Length:0,Page:null,Title:"Playing fixture"}&&light.AccountAvatar==full!.AccountAvatar,"Playback snapshot walked the catalog or lost account/playback data");
@@ -168,6 +169,66 @@ public partial class MainWindow
         StopYouTubeLyrics();
         await File.WriteAllTextAsync(Path.Combine(directory,"clip-check.txt"),"PASS local WebView fixtures: frameless clip with original chrome, raised active lyrics, lyrics retained across recording variants, public playback, seek and timing offset, 720p/1080p badge, and return to the song.");
         ++browserGeneration;DisposeMusicBrowser();browserMode=false;
+    }
+
+    async Task VerifyFastYouTubeTrackStart(CoreWebView2 core)
+    {
+        var item = new YouTubeItem("/watch?v=FreshTrack1", "New selection", "Fixture artist", null, "Track");
+        await core.ExecuteScriptAsync("""
+            (() => {
+              const link = document.createElement('a');
+              link.href = '/watch?v=FreshTrack1';
+              document.body.append(link);
+              window.startFixtureLink = link;
+              link.addEventListener('click', event => {
+                event.preventDefault();
+                window.fixtureQueueReady = window.__diplayerNativeQueue === true;
+              });
+            })()
+            """);
+        youtubeItems.Add(item);
+        var start = ActivateYouTubeItem(item);
+        CheckInteraction(YouTubeNowTitle.Text == item.Title && !YouTubePosition.IsEnabled,
+            "Selected track metadata waited for WebView");
+        await start;
+        CheckInteraction(YouTubeNowTitle.Text == item.Title && youtubePendingTrack != null &&
+            await core.ExecuteScriptAsync("window.fixtureQueueReady === true") == "true",
+            "The old snapshot replaced pending metadata or the queue was configured after playback");
+
+        await core.ExecuteScriptAsync("""
+            (() => {
+              const video = document.querySelector('video');
+              Object.defineProperties(video, {
+                readyState: { value: 4, configurable: true },
+                duration: { value: 120, configurable: true },
+                currentTime: { value: 43, writable: true, configurable: true },
+                paused: { get: () => !window.fixturePlaying, configurable: true }
+              });
+              video.play = () => { window.fixturePlaying = true; return Promise.resolve(); };
+              document.getElementById('movie_player').getVideoData = () => ({video_id: 'FreshTrack1'});
+              document.querySelector('ytmusic-player-bar .title').textContent = 'New selection';
+            })()
+            """);
+        await RefreshYouTubeNative();
+        CheckInteraction(youtubePendingTrack == null && YouTubePosition.IsEnabled && youtubeQueue.Index == 0,
+            "Ready media did not replace the pending state");
+        await BrowserMedia(2);
+        CheckInteraction(youtubeQueue.Index == 0 && await core.ExecuteScriptAsync(
+            "document.querySelector('video').currentTime === 0 && window.fixturePlaying === true") == "true",
+            "Previous did not resume the first track from zero");
+
+        youtubeItems.Remove(item);
+        youtubeQueue.Tracks.Clear();
+        youtubeQueue.Index = -1;
+        await core.ExecuteScriptAsync("""
+            (() => {
+              const video = document.querySelector('video');
+              for (const key of ['readyState','duration','currentTime','paused','play']) delete video[key];
+              window.startFixtureLink.remove();
+              document.getElementById('movie_player').getVideoData = () => ({video_id: 'old-fixture'});
+              document.querySelector('ytmusic-player-bar .title').textContent = 'Playing fixture';
+            })()
+            """);
     }
 
     async Task VerifyClipTypeface(CoreWebView2 core)

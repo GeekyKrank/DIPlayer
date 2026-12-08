@@ -33,7 +33,7 @@ public partial class MainWindow
     }
     async void YouTubeCollectionMenu(object sender,RoutedEventArgs e)
     {
-        if(musicBrowser?.CoreWebView2==null||youtubeCollection==null)return;
+        if(musicBrowser?.CoreWebView2==null||youtubeCollection==null||youtubeOpeningCollection)return;
         await Guard(async()=>
         {
             var core=musicBrowser.CoreWebView2;

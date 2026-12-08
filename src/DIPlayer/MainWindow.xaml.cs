@@ -42,8 +42,9 @@ public partial class MainWindow : Window
         InitializeAlbumBackdrop();
         // Eased, frame-synchronised wheel scrolling for every pixel-based list in the window.
         UI.SmoothScroll.SetWheel(this, true);
-        wallpaperTimer.Tick += (_, _) => DrawWallpaperFrame();
         InitializePreferences();
+        ApplyAeroTheme();
+        InitializePlayerMotion();
         IsVisibleChanged += (_, _) => SyncWallpaper();
         StateChanged += (_, _) => SyncWallpaper();
         InitializeSearchExperience();
@@ -203,17 +204,22 @@ public partial class MainWindow : Window
         importCancel?.Cancel();
         accountCancel?.Cancel();
         windows?.Dispose();
-        if (importing != null)
-            await importing;
-        if (accountTask != null)
-            await accountTask;
-        await player.Stop();
-        player.Dispose();
-        settings.Volume = VolumeSlider.Value;
-        if (DiagnosticLibraryDirectory() == null) settings.Save();
-        store.SaveQueue(queue.Tracks);
-        store.Dispose();
-        (catalog as IDisposable)?.Dispose();
+        // Each shutdown step is isolated: a failed import, a locked settings file or a
+        // busy database must never leave the process running without a window.
+        async Task Step(Func<Task> work) { try { await work(); } catch (Exception error) { Debug.WriteLine("Exit step failed: " + error); } }
+        void Do(Action work) { try { work(); } catch (Exception error) { Debug.WriteLine("Exit step failed: " + error); } }
+        if (importing is { } import) await Step(() => import);
+        if (accountTask is { } account) await Step(() => account);
+        await Step(player.Stop);
+        Do(player.Dispose);
+        Do(() =>
+        {
+            settings.Volume = VolumeSlider.Value;
+            if (DiagnosticLibraryDirectory() == null) settings.Save();
+        });
+        Do(() => store.SaveQueue(queue.Tracks));
+        Do(store.Dispose);
+        Do(() => (catalog as IDisposable)?.Dispose());
         System.Windows.Application.Current.Shutdown();
     }
     async void SearchChanged(object sender, TextChangedEventArgs e)
@@ -416,6 +422,7 @@ public partial class MainWindow : Window
         playlistId = (PlaylistPicker.SelectedItem as PlaylistHeader)?.Id;
         RenamePlaylistButton.IsEnabled = DeletePlaylistButton.IsEnabled = playlistId != null;
         refreshing = false;
+        RefreshAeroSidebar();
     }
     void PlaylistSelected(object s, SelectionChangedEventArgs e)
     {
@@ -593,6 +600,32 @@ public partial class MainWindow : Window
     }
     async Task Advance(int direction, bool automatic = false)
     {
+        // Like other players: "Previous" a few seconds into a track restarts it.
+        if (!automatic && direction < 0 && current != null && player.Duration > 0 && !player.Faulted && player.Position > 3)
+        {
+            await player.Seek(0, playCancel?.Token ?? default);
+            if (player.Paused) player.Toggle();
+            RefreshPosition();
+            SyncTrackScreenPlayback();
+            SyncMiniPlayer();
+            return;
+        }
+        if (!automatic && direction < 0 && !settings.Shuffle && queue.Index == 0 &&
+            current is { } first && queue.Current?.Id == first.Id)
+        {
+            if (player.Duration <= 0 || player.Faulted)
+                await Play(first);
+            else
+            {
+                await player.Seek(0, playCancel?.Token ?? default);
+                if (current?.Id == first.Id && player.Paused) player.Toggle();
+                RefreshPosition();
+                SyncTrackScreenPlayback();
+                SyncMiniPlayer();
+            }
+            return;
+        }
+
         var track = automatic && settings.RepeatMode == 2 && current != null ? current : queue.Navigate(direction, settings.RepeatMode == 1, settings.Shuffle);
         if (track != null)
             await Guard(() => Play(track, 0, direction));
@@ -664,14 +697,18 @@ public partial class MainWindow : Window
             return;
         PositionSlider.Maximum = Math.Max(1, player.Duration);
         PositionSlider.Value = player.Position;
-        TimeLabel.Text = Format(player.Position) + " / " + Format(player.Duration);
+        SetFooterTime(false, PositionSlider.Value, player.Duration);
     }
+    public static readonly DependencyProperty CurrentTrackIdProperty = DependencyProperty.Register(nameof(CurrentTrackId), typeof(string), typeof(MainWindow), new PropertyMetadata(null));
+    /// <summary>Id of the loaded SoundCloud track; rows bind to it to highlight what is playing.</summary>
+    public string? CurrentTrackId { get => (string?)GetValue(CurrentTrackIdProperty); set => SetValue(CurrentTrackIdProperty, value); }
     void RefreshCurrent()
     {
+        if (CurrentTrackId != current?.Id) CurrentTrackId = current?.Id;
         SyncMiniPlayer();
         if (IsVisible && WindowState != WindowState.Minimized && current != null)
         {
-            NowTitle.Text = current.Title;
+            if (NowTitle.Text != current.Title) { NowTitle.Text = current.Title; SlideInTrackInfo(TrackInfo); }
             NowArtist.Text = current.Artist;
             if (NowArtwork.Url != current.Artwork)
                 NowArtwork.Url = current.Artwork;
@@ -697,10 +734,10 @@ public partial class MainWindow : Window
         if (compactLayout == compact)
             return;
         compactLayout = compact;
-        PlayerRow.Height = new GridLength(compact ? 112 : 76);
+        PlayerRow.Height = new GridLength(FooterHeight(compact));
         CompactControlsRow.Height = new GridLength(compact ? 40 : 0);
         TrackColumn.Width = new GridLength(1, GridUnitType.Star);
-        ControlsColumn.Width = new GridLength(120);
+        ControlsColumn.Width = new GridLength(settings.AeroTheme ? 250 : 120);
         ExtrasColumn.Width = compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         Grid.SetColumnSpan(TrackInfo, 1);
         Grid.SetRow(Transport, 0);
@@ -727,7 +764,7 @@ public partial class MainWindow : Window
     {
         double fraction = Math.Clamp((x - 9) / Math.Max(1, PositionSlider.ActualWidth - 18), 0, 1);
         PositionSlider.Value = fraction * PositionSlider.Maximum;
-        TimeLabel.Text = Format(PositionSlider.Value) + " / " + Format(player.Duration);
+        SetFooterTime(false, PositionSlider.Value, player.Duration);
     }
     void SeekMoved(object s, MouseEventArgs e)
     {

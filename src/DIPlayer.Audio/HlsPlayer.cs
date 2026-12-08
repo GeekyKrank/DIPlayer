@@ -98,14 +98,16 @@ public sealed class HlsPlayer : IDisposable
     Task StartCore(double seconds,bool startPaused)
     {
         if(disposed)throw new ObjectDisposedException(nameof(HlsPlayer));
-        lifetime=new CancellationTokenSource();var ct=lifetime.Token;
+        var source=new CancellationTokenSource();lifetime=source;var ct=source.Token;
         origin=seconds;Interlocked.Exchange(ref decodedSeconds,0);paused=startPaused;faulted=false;
-        worker=Task.Run(()=>Pump(seconds,ct),ct);
+        var list=segments;
+        worker=Task.Run(()=>Pump(list,seconds,source,ct),ct);
         return Task.CompletedTask;
     }
-    async Task Pump(double seconds,CancellationToken ct)
+    async Task Pump(List<Segment> segments,double seconds,CancellationTokenSource source,CancellationToken ct)
     {
         IMp3FrameDecompressor? decoder=null;
+        Task<byte[]>? prefetch=null;
         try
         {
             int index=segments.FindLastIndex(s=>s.Start<=seconds); if(index<0)index=0;
@@ -115,7 +117,10 @@ public sealed class HlsPlayer : IDisposable
             {
                 ct.ThrowIfCancellationRequested();
                 // One compressed segment, capped at 2 MiB. No whole-track buffer or audio disk cache.
-                byte[] bytes=await Download(segments[i].Uri,2*1024*1024,ct);
+                // The next segment downloads while this one decodes, so a slow request does not
+                // drain the 4-second PCM buffer and cause audible gaps between segments.
+                byte[] bytes=prefetch!=null?await prefetch:await Download(segments[i].Uri,2*1024*1024,ct);
+                prefetch=i+1<segments.Count?Download(segments[i+1].Uri,2*1024*1024,ct):null;
                 using var input=new MemoryStream(bytes,false);
                 Mp3Frame? frame;
                 while((frame=Mp3Frame.LoadFromStream(input))!=null)
@@ -136,7 +141,7 @@ public sealed class HlsPlayer : IDisposable
                         playbackMeter = new PlaybackMeter(processing);
                         output.Init(playbackMeter.ToWaveProvider());
                         output.Volume=volume;
-                        output.PlaybackStopped+=(_,e)=> { if(e.Exception!=null && !ct.IsCancellationRequested) { faulted=true;Error?.Invoke("Audio device disconnected. Connect a device and press Retry."); lifetime?.Cancel(); } };
+                        output.PlaybackStopped+=(_,e)=> { if(e.Exception!=null && !ct.IsCancellationRequested) { faulted=true;Error?.Invoke("Audio device disconnected. Connect a device and press Retry."); try { source.Cancel(); } catch(ObjectDisposedException) {} } };
                         if(!paused)output.Play();
                     }
                     int count=decoder.DecompressFrame(frame,decoded,0);
@@ -150,13 +155,21 @@ public sealed class HlsPlayer : IDisposable
                     Interlocked.Exchange(ref decodedSeconds,decodedSeconds+count/(double)pcm.WaveFormat.AverageBytesPerSecond);
                 }
             }
-            while(pcm?.BufferedBytes>0)await Task.Delay(100,ct);
+            while(pcm?.BufferedBytes>0 || paused)await Task.Delay(100,ct);
+            // The device still holds up to DesiredLatency of audio; let it drain so the
+            // final notes of a track are not cut off.
+            await Task.Delay(250,ct);
             if(!ct.IsCancellationRequested) { output?.Stop(); Ended?.Invoke(); }
         }
         catch(OperationCanceledException){if(!ct.IsCancellationRequested){faulted=true;Error?.Invoke("The audio server timed out. Check your network and press Retry.");output?.Stop();}}
         catch(HttpRequestException){faulted=true;Error?.Invoke("Cannot reach the audio server. Check your network and retry.");output?.Stop();}
         catch(Exception e){ if(!ct.IsCancellationRequested) { faulted=true;Error?.Invoke(e is CatalogException ? e.Message : "Could not decode the stream or open the audio device.");output?.Stop(); } }
-        finally{decoder?.Dispose();}
+        finally
+        {
+            decoder?.Dispose();
+            // Observe an abandoned prefetch so a cancelled request never surfaces as an unobserved fault.
+            if(prefetch!=null)_=prefetch.ContinueWith(t=>_=t.Exception,CancellationToken.None,TaskContinuationOptions.OnlyOnFaulted|TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
+        }
     }
     public async Task Stop() { await change.WaitAsync();try { await StopCore();segments=[];Duration=0; }finally{change.Release();} }
     public void Dispose(){disposed=true;lifetime?.Cancel();output?.Stop();http.Dispose();}
