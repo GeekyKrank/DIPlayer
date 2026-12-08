@@ -311,7 +311,7 @@ public sealed class SoundCloudAccount : ISoundCloudAccount, IDisposable
             foreach (var track in page.Tracks) likes.Add(Key(track.Id));
             next = page.Next;
             if (next == null) break;
-            await Task.Delay(1500, ct); // stay well inside the server's per-client rate limit
+            await Task.Delay(2200, ct); // stay inside the server's per-client rate limit
         }
         lock (sync)
         {
@@ -320,7 +320,7 @@ public sealed class SoundCloudAccount : ISoundCloudAccount, IDisposable
             liked = likes;
         }
         RaiseChanged();
-        await Task.Delay(1500, ct);
+        await Task.Delay(2200, ct);
         await Followings(ct); // replaces the following cache and raises Changed
     }
 
@@ -390,7 +390,7 @@ public sealed class SoundCloudAccount : ISoundCloudAccount, IDisposable
         string? next = null;
         for (int pages = 0; pages < MaxCachePages; pages++)
         {
-            if (pages > 0) await Task.Delay(1000, ct);
+            if (pages > 0) await Task.Delay(2200, ct);
             using var page = JsonDocument.Parse(await Call(HttpMethod.Get, "/followings?next=" + E(next ?? ""), null, ct));
             if (page.RootElement.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array)
                 foreach (var a in artists.EnumerateArray())

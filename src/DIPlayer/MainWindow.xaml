@@ -383,6 +383,9 @@
       <CheckBox x:Name="RememberVolumePreference" Content="Remember my last volume" Click="PreferenceChanged" Margin="0,8" />
       <Grid Margin="0,6,0,8"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="120" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Startup volume" /><TextBlock Text="Used when remembering volume is off." Style="{StaticResource SettingsHint}" /></StackPanel><Slider x:Name="StartupVolumePreference" Grid.Column="1" Style="{StaticResource VolumeControl}" Minimum="0" Maximum="1" ValueChanged="PreferenceChanged" ToolTip="Startup volume" AutomationProperties.Name="Startup volume" /></Grid>
       <CheckBox x:Name="TrackStatsPreference" Content="Show YouTube views and like counts" Click="PreferenceChanged" Margin="0,8,0,0" />
+      <CheckBox x:Name="NormalizePreference" Content="Normalize volume" Click="PreferenceChanged" Margin="0,14,0,0" ToolTip="Evens out loudness between SoundCloud tracks" />
+      <TextBlock Text="Keeps SoundCloud tracks at a similar loudness, without clipping." Style="{StaticResource SettingsHint}" Margin="0,2,0,8" />
+      <Grid Margin="0,6,0,0"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Crossfade" /><TextBlock Text="Blends the end of a SoundCloud track into the next one." Style="{StaticResource SettingsHint}" /></StackPanel><ComboBox x:Name="CrossfadePreference" Grid.Column="1" VerticalAlignment="Center" MinWidth="120" SelectionChanged="PreferenceChanged" AutomationProperties.Name="Crossfade"><ComboBoxItem Content="Off" /><ComboBoxItem Content="2 s" /><ComboBoxItem Content="4 s" /><ComboBoxItem Content="6 s" /><ComboBoxItem Content="8 s" /><ComboBoxItem Content="12 s" /></ComboBox></Grid>
      </StackPanel></Border>
      <Border Style="{StaticResource SettingsCard}"><StackPanel>
       <TextBlock Text="Look &amp; feel" Style="{StaticResource SectionTitle}" />

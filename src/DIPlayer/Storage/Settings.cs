@@ -38,6 +38,8 @@ public sealed class Settings
     public int ArtworkQuality { get; set; }
     public bool CompactRows { get; set; }
     public bool ShowTrackStats { get; set; }
+    public bool ScNormalize { get; set; } = true;
+    public int ScCrossfadeSeconds { get; set; }
     public bool ScShowComments { get; set; } = true;
     public Dictionary<string, double> LyricsOffsets { get; set; } = [];
     static string FilePath => Path.Combine(LibraryStore.DataDirectory, "settings.json");
