@@ -17,6 +17,7 @@ public sealed class Settings
     public bool LibraryTableView { get; set; }
     public int RepeatMode { get; set; }
     public bool Shuffle { get; set; }
+    public bool SmartShuffle { get; set; }
     public bool OldestPlaylistsFirst { get; set; }
     public bool YouTubeBrowserMode { get; set; }
     public bool DiscordPresenceEnabled { get; set; } = true;

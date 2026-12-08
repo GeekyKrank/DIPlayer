@@ -248,8 +248,10 @@ public partial class MainWindow : Window
         ct.ThrowIfCancellationRequested();
         if (generation != searchGeneration || view != "search")
             return;
-        ShowRows(result.Tracks.Select(t => new DisplayRow(t)));
+        // Playable tracks first, then previews, then blocked; duplicates removed.
+        ShowRows(result.Tracks.DistinctBy(t => t.Id).OrderBy(t => t.Access switch { "playable" => 0, "preview" => 1, "unknown" => 1, _ => 2 }).Select(t => new DisplayRow(t)));
         next = result.Next;
+        if (page == 0) _ = LoadSearchExtras(query, ct, generation);
         Heading.Text = "Search results";
         SetStatus(result.Tracks.Count == 0 ? "No results found" : "");
         Paging();
@@ -269,6 +271,7 @@ public partial class MainWindow : Window
         ImportPanel.Visibility = value == "import" ? Visibility.Visible : Visibility.Collapsed;
         DiscoverPanel.Visibility = value == "discover" ? Visibility.Visible : Visibility.Collapsed;
         DiscoverNav.Tag = value == "discover" ? "active" : null;
+        if (value != "search") SearchExtras.Visibility = Visibility.Collapsed;
         HomeNav.Tag = value is "home" or "library" ? "active" : null;
         SearchNav.Tag = value == "search" ? "active" : null;
         QueueNav.Tag = value == "queue" ? "active" : null;
@@ -535,6 +538,7 @@ public partial class MainWindow : Window
         if (target < 0) { context = [selected]; target = 0; }
         store.SaveQueue(context.Select(r => r.Track));
         queue.Tracks.Clear(); queue.Tracks.AddRange(context.Select(r => r.Track)); queue.Index = target;
+        if (SmartShuffleOn) ShuffleUpcoming();
         SyncMiniPlayer();
     }
     async Task Play(Track track, double position = 0, int direction = 1)
@@ -543,7 +547,7 @@ public partial class MainWindow : Window
         navigationCancel = new();
         var ct = navigationCancel.Token;
         bool first = true;
-        bool played = await queue.PlayAvailable(track, direction, settings.RepeatMode == 1, settings.Shuffle, candidate =>
+        bool played = await queue.PlayAvailable(track, direction, settings.RepeatMode == 1, QueueShuffle, candidate =>
         {
             double start = first ? position : 0;
             first = false;
@@ -575,6 +579,7 @@ public partial class MainWindow : Window
             ct.ThrowIfCancellationRequested();
             if (generation != playGeneration) throw new OperationCanceledException(ct);
             current = track; Remember(track); RefreshCurrent();
+            _ = SmartShuffleInject(track);
             await player.Open(url, ct, position);
             windows?.Track(track.Title); SetStatus("");
             return true;
@@ -595,10 +600,10 @@ public partial class MainWindow : Window
     }
     async Task Advance(int direction, bool automatic = false)
     {
-        var track = automatic && settings.RepeatMode == 2 && current != null ? current : queue.Navigate(direction, settings.RepeatMode == 1, settings.Shuffle);
+        var track = automatic && settings.RepeatMode == 2 && current != null ? current : queue.Navigate(direction, settings.RepeatMode == 1, QueueShuffle);
         if (track != null)
             await Guard(() => Play(track, 0, direction));
-        else if (direction > 0 && await ExtendQueueWithRadio() && queue.Navigate(1, false, settings.Shuffle) is { } radio)
+        else if (direction > 0 && await ExtendQueueWithRadio() && queue.Navigate(1, false, QueueShuffle) is { } radio)
             await Guard(() => Play(radio, 0, 1));
         else
             SetStatus(direction > 0 ? "End of queue" : "Start of queue");

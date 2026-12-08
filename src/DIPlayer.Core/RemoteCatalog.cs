@@ -41,5 +41,7 @@ public sealed class RemoteCatalog : ICatalog, IDiscoveryCatalog, IDisposable
     public Task<TrackPage> Related(string id,CancellationToken ct) => Get<TrackPage>($"tracks/{E(id)}/related",ct);
     public Task<TrackPage> Genre(string genre,string? next,CancellationToken ct) => Get<TrackPage>($"genres/tracks?genre={E(genre)}&next={E(next)}",ct);
     public Task<TrackPage> UserTracks(string userId,string? next,CancellationToken ct) => Get<TrackPage>($"users/{E(userId)}/tracks?next={E(next)}",ct);
+    public Task<List<ArtistInfo>> SearchArtists(string q,CancellationToken ct) => Get<List<ArtistInfo>>($"search/users?q={E(q)}",ct);
+    public Task<List<PlaylistInfo>> SearchPlaylists(string q,CancellationToken ct) => Get<List<PlaylistInfo>>($"search/playlists?q={E(q)}",ct);
     public void Dispose() => http.Dispose();
 }

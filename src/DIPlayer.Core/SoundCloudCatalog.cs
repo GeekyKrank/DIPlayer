@@ -187,6 +187,22 @@ public sealed class SoundCloudCatalog(string clientId, string clientSecret, stri
         using var json = await Json(next ?? path + "?limit=25&linked_partitioning=true&access=playable", ct);
         return Page(json.RootElement);
     }
+    public async Task<List<ArtistInfo>> SearchArtists(string query, CancellationToken ct)
+    {
+        if (query.Length is < 1 or > 200) throw new CatalogException("Search: enter between 1 and 200 characters.");
+        using var json = await Json($"/users?q={Uri.EscapeDataString(query)}&limit=10", ct);
+        var list = json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement : json.RootElement.GetProperty("collection");
+        return list.EnumerateArray().Select(u => new ArtistInfo(Id(u), Text(u,"username") ?? "Artist", Text(u,"avatar_url"), Number(u,"followers_count"), Number(u,"track_count")))
+            .Where(a => a.Id.Length > 0 && a.TrackCount > 0).OrderByDescending(a => a.Followers).ToList();
+    }
+    public async Task<List<PlaylistInfo>> SearchPlaylists(string query, CancellationToken ct)
+    {
+        if (query.Length is < 1 or > 200) throw new CatalogException("Search: enter between 1 and 200 characters.");
+        using var json = await Json($"/playlists?q={Uri.EscapeDataString(query)}&limit=10&show_tracks=false", ct);
+        var list = json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement : json.RootElement.GetProperty("collection");
+        return list.EnumerateArray().Where(p => Text(p,"sharing") != "private" && Number(p,"track_count") > 0)
+            .Select(p => new PlaylistInfo(Id(p), Text(p,"title") ?? "Playlist", Number(p,"track_count"), true, Text(p,"artwork_url"), Text(p,"created_at"))).ToList();
+    }
     public async Task<string> Stream(string id, CancellationToken ct)
     {
         var track = await GetTrack(id, ct);

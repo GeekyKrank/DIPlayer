@@ -88,4 +88,6 @@ app.MapGet("/tracks/{id}/stream", async (string id, SoundCloudCatalog api, Cance
 app.MapGet("/tracks/{id}/related", async (string id, SoundCloudCatalog api, CancellationToken ct) => await api.Related(id, ct));
 app.MapGet("/genres/tracks", async (string genre, string? next, SoundCloudCatalog api, CancellationToken ct) => await api.Genre(genre, Next(next), ct));
 app.MapGet("/users/{id}/tracks", async (string id, string? next, SoundCloudCatalog api, CancellationToken ct) => await api.UserTracks(id, Next(next), ct));
+app.MapGet("/search/users", async (string q, SoundCloudCatalog api, CancellationToken ct) => await api.SearchArtists(q, ct));
+app.MapGet("/search/playlists", async (string q, SoundCloudCatalog api, CancellationToken ct) => await api.SearchPlaylists(q, ct));
 app.Run();
