@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         SyncPlaybackModes();
         LoadBrandLogo();
         InitializeDiscord();
+        InitializeSoundCloudFeatures();
         WindowFrame.SizeChanged += (_, _) => UpdateWindowCorners();
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(UpdateWindowCorners);
         Tracks.ItemsSource = rows;
@@ -270,6 +271,7 @@ public partial class MainWindow : Window
         if (value != "library") { libraryArtworkCancel?.Cancel(); PlaylistSummary.Visibility = Visibility.Collapsed; PlaylistSummaryColumn.Width = new GridLength(0); }
         ImportPanel.Visibility = value == "import" ? Visibility.Visible : Visibility.Collapsed;
         DiscoverPanel.Visibility = value == "discover" ? Visibility.Visible : Visibility.Collapsed;
+        SyncScPanels(value);
         DiscoverNav.Tag = value == "discover" ? "active" : null;
         if (value != "search") SearchExtras.Visibility = Visibility.Collapsed;
         HomeNav.Tag = value is "home" or "library" ? "active" : null;
@@ -582,6 +584,7 @@ public partial class MainWindow : Window
             _ = SmartShuffleInject(track);
             await player.Open(url, ct, position);
             windows?.Track(track.Title); SetStatus("");
+            ScTrackStarted?.Invoke(track);
             return true;
         }
         catch (CatalogException error) when (error.Status is 403 or 404 or 410 || error.Message == "This track is unavailable outside SoundCloud; no reason was provided." || error.Message == "This track has no supported MP3 HLS stream. AAC is not supported yet.")
