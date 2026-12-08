@@ -419,6 +419,7 @@ public partial class MainWindow
         var row = new ScAlbumRow(track, button, numberText, glyph, title, artist);
         button.MouseEnter += (_, _) => ScAlbumSyncRow(row, true);
         button.MouseLeave += (_, _) => ScAlbumSyncRow(row, false);
+        button.PreviewMouseLeftButtonDown += (_, e) => { if (e.ClickCount > 1) e.Handled = true; }; // a double-click plays once
         button.Click += async (_, _) => await Guard(() => ScAlbumPlayFrom(track, false));
 
         var menu = new ContextMenu();

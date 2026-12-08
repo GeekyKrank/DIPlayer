@@ -109,14 +109,7 @@ public partial class MainWindow
     UIElement PlaylistChip(PlaylistInfo playlist)
     {
         var chip = Chip(playlist.Artwork, 6, playlist.Title, $"Playlist · {playlist.Count} tracks");
-        chip.Click += async (_, _) => await Guard(async () =>
-        {
-            SetStatus("Loading playlist…");
-            var page = await Catalog().PlaylistTracks(playlist.Id, null, CancellationToken.None);
-            var tracks = page.Tracks.Where(t => t.Access == "playable").DistinctBy(t => t.Id).ToList();
-            if (tracks.Count == 0) { SetStatus("This playlist has no playable tracks."); return; }
-            await PlayShelf(new DiscoverShelf(playlist.Title, tracks), 0);
-        });
+        chip.Click += async (_, _) => await Guard(() => OpenPlaylistPage(playlist.Id, playlist.Title));
         return chip;
     }
 

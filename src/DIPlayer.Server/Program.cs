@@ -15,7 +15,8 @@ string clientId = Environment.GetEnvironmentVariable("SOUNDCLOUD_CLIENT_ID") ?? 
 string clientSecret = Environment.GetEnvironmentVariable("SOUNDCLOUD_CLIENT_SECRET") ?? throw new InvalidOperationException("Set SOUNDCLOUD_CLIENT_SECRET");
 builder.Services.AddSingleton(new AccountConnect(clientId, clientSecret,
     Environment.GetEnvironmentVariable("DIPLAYER_REDIRECT_URI") ?? "https://158-180-35-133.sslip.io/diplayer/auth/callback",
-    new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(18) }));
+    new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(18) },
+    Environment.GetEnvironmentVariable("DIPLAYER_SESSION_FILE") ?? "private/sessions.bin", Environment.GetEnvironmentVariable("DIPLAYER_SESSION_KEY")));
 builder.Services.AddSingleton(new SoundCloudCatalog(clientId, clientSecret, Environment.GetEnvironmentVariable("DIPLAYER_TOKEN_FILE") ?? "private/token.json"));
 // Public catalog responses only; stream URLs and /auth are never cached.
 builder.Services.AddSingleton(new ResponseCache());
@@ -66,7 +67,7 @@ app.Use(async (ctx, next) =>
 app.UseRateLimiter();
 static string? Next(string? next) => string.IsNullOrEmpty(next) ? null : next;
 app.MapGet("/health", () => new { service = "DIPlayer catalogue", status = "ok" });
-app.MapPost("/auth/start", (AccountConnect connect) => connect.Start());
+app.MapPost("/auth/start", (bool? persist, AccountConnect connect) => connect.Start(persist == true));
 app.MapGet("/auth/callback", async (HttpContext ctx, AccountConnect connect, CancellationToken ct) =>
 {
     ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
@@ -76,6 +77,7 @@ app.MapGet("/auth/callback", async (HttpContext ctx, AccountConnect connect, Can
 app.MapGet("/auth/session/{id}", (string id, HttpContext ctx, AccountConnect connect) => connect.Status(id, ctx.Request.Headers.Authorization));
 app.MapGet("/auth/session/{id}/data", async (string id, string kind, string? playlist, string? next, HttpContext ctx, AccountConnect connect, CancellationToken ct) => await connect.Data(id, ctx.Request.Headers.Authorization, kind, playlist, next, ct));
 app.MapDelete("/auth/session/{id}", async (string id, HttpContext ctx, AccountConnect connect, CancellationToken ct) => { await connect.Disconnect(id, ctx.Request.Headers.Authorization, ct); return Results.NoContent(); });
+app.MapAccountSessions();
 app.MapGet("/search", async (string q, string? next, SoundCloudCatalog api, ResponseCache cache, CancellationToken ct) =>
 {
     if (q.Length is < 1 or > 200)

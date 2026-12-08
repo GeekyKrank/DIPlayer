@@ -62,7 +62,7 @@ public sealed class AccountConnect : IDisposable
     static int Number(JsonElement r, string name) => r.ValueKind == JsonValueKind.Object && r.TryGetProperty(name, out var p) && p.TryGetInt32(out int n) ? n : 0;
     static string IdOf(JsonElement r) => r.ValueKind == JsonValueKind.Object && r.TryGetProperty("id", out var id) && id.ValueKind is JsonValueKind.Number or JsonValueKind.String ? id.ToString() : Text(r, "urn") ?? "";
     static JsonElement Collection(JsonElement root) => root.ValueKind == JsonValueKind.Array ? root : root.ValueKind == JsonValueKind.Object && root.TryGetProperty("collection", out var c) && c.ValueKind == JsonValueKind.Array ? c : default;
-    static IEnumerable<JsonElement> Items(JsonElement root) { var c = Collection(root); return c.ValueKind == JsonValueKind.Array ? c.EnumerateArray() : []; }
+    static IEnumerable<JsonElement> Items(JsonElement root) { var c = Collection(root); return c.ValueKind == JsonValueKind.Array ? c.EnumerateArray() : Enumerable.Empty<JsonElement>(); }
     static string? NextHref(JsonElement root) => root.ValueKind == JsonValueKind.Object ? Text(root, "next_href") : null;
     static CatalogException Expired() => new("SoundCloud sign-in expired. Sign in again.", 401);
 
@@ -440,7 +440,7 @@ public sealed class AccountConnect : IDisposable
     {
         var s = Authorized(id, header);
         string target = "/likes/tracks/" + NumericId(trackId).ToString(CultureInfo.InvariantCulture);
-        try { using var _ = await Send(s, like ? HttpMethod.Post : HttpMethod.Delete, target, null, 256 * 1024, ct); }
+        try { using var result = await Send(s, like ? HttpMethod.Post : HttpMethod.Delete, target, null, 256 * 1024, ct); }
         catch (CatalogException e) when (!like && e.Status == 404) { } // already not liked
     }
     public async Task<object> Followings(string id, string? header, string? next, CancellationToken ct)
@@ -461,7 +461,7 @@ public sealed class AccountConnect : IDisposable
     {
         var s = Authorized(id, header);
         string target = "/me/followings/" + NumericId(userId).ToString(CultureInfo.InvariantCulture);
-        try { using var _ = await Send(s, follow ? HttpMethod.Put : HttpMethod.Delete, target, null, 256 * 1024, ct); }
+        try { using var result = await Send(s, follow ? HttpMethod.Put : HttpMethod.Delete, target, null, 256 * 1024, ct); }
         catch (CatalogException e) when (!follow && e.Status == 404) { } // already not followed
     }
     static (string? Title, string Sharing, List<long> Tracks) PlaylistBody(JsonElement body)
@@ -498,9 +498,9 @@ public sealed class AccountConnect : IDisposable
         long playlist = NumericId(playlistId);
         var (title, _, tracks) = PlaylistBody(body);
         object payload = title == null
-            ? new { playlist = new { tracks = tracks.Select(t => new { id = t }).ToArray() } }
+            ? (object)new { playlist = new { tracks = tracks.Select(t => new { id = t }).ToArray() } }
             : new { playlist = new { title, tracks = tracks.Select(t => new { id = t }).ToArray() } };
-        using var _ = await Send(s, HttpMethod.Put, "/playlists/" + playlist.ToString(CultureInfo.InvariantCulture), payload, 4 * 1024 * 1024, ct);
+        using var updated = await Send(s, HttpMethod.Put, "/playlists/" + playlist.ToString(CultureInfo.InvariantCulture), payload, 4 * 1024 * 1024, ct);
     }
 
     // ---------- sign-out ----------
