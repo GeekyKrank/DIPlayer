@@ -191,6 +191,13 @@ public partial class MainWindow : Window
         equalizerApplyTimer.Stop();
         equalizerSaveTimer.Stop();
         discordTimer.Stop();
+        // Save volume, shuffle and repeat right away (the pending debounced save was just cancelled) so a failure in the shutdown steps below cannot lose them.
+        if (DiagnosticLibraryDirectory() == null)
+        {
+            settings.Volume = Math.Clamp(VolumeSlider.Value, 0, 1);
+            try { settings.Save(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
         discordPresence.Dispose();
         browserGeneration++;
         DisposeMusicBrowser();

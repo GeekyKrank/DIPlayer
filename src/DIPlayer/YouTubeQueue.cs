@@ -74,8 +74,8 @@ public partial class MainWindow
             }
         }
         if (action == "next" || action == "previous") { await AdvanceYouTube(action == "next" ? 1 : -1); return; }
-        if (action == "shuffle") { settings.Shuffle = !settings.Shuffle; youtubeQueue.ResetNavigation(); SyncPlaybackModes(); await RefreshYouTubeNative(); return; }
-        if (action == "repeat") { settings.RepeatMode = (settings.RepeatMode + 1) % 3; SyncPlaybackModes(); await ConfigureYouTubeQueue(); await RefreshYouTubeNative(); return; }
+        if (action == "shuffle") { settings.Shuffle = !settings.Shuffle; youtubeQueue.ResetNavigation(); SyncPlaybackModes(); ScheduleSettingsSave(); await RefreshYouTubeNative(); return; }
+        if (action == "repeat") { settings.RepeatMode = (settings.RepeatMode + 1) % 3; SyncPlaybackModes(); ScheduleSettingsSave(); await ConfigureYouTubeQueue(); await RefreshYouTubeNative(); return; }
         string result = await musicBrowser.CoreWebView2.ExecuteScriptAsync(YouTubeBridge.Command(action));
         await RefreshYouTubeNative();
         if (result == "false")

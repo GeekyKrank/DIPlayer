@@ -8,6 +8,11 @@ public partial class MainWindow
     void RememberVolume(double value)
     {
         settings.Volume = Math.Clamp(value, 0, 1);
+        ScheduleSettingsSave();
+    }
+    // Debounced settings save (volume, shuffle, repeat); skipped during self-tests so they never touch the user's settings.
+    void ScheduleSettingsSave()
+    {
         volumeSaveTimer.Stop();
         if (DiagnosticLibraryDirectory() == null) volumeSaveTimer.Start();
     }

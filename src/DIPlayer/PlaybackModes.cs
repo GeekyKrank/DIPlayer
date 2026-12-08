@@ -9,6 +9,7 @@ public partial class MainWindow
     {
         settings.RepeatMode = (settings.RepeatMode + 1) % 3;
         SyncPlaybackModes();
+        ScheduleSettingsSave();
     }
     void ToggleShuffle(object sender, RoutedEventArgs e)
     {
@@ -18,6 +19,7 @@ public partial class MainWindow
         queue.ResetNavigation();
         if (SmartShuffleOn) { ShuffleUpcoming(); SetStatus("Smart shuffle: your tracks mixed with similar ones"); }
         SyncPlaybackModes();
+        ScheduleSettingsSave();
     }
     void SyncPlaybackModes()
     {
