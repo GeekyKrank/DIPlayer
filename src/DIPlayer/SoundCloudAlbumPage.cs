@@ -273,9 +273,9 @@ public partial class MainWindow
         Grid.SetColumn(scAlbumInfo, compact ? 0 : 1); Grid.SetRow(scAlbumInfo, compact ? 1 : 0);
         Grid.SetColumnSpan(scAlbumInfo, compact ? 2 : 1);
         scAlbumInfo.Margin = compact ? new Thickness(0, 22, 0, 0) : new Thickness(30, 0, 0, 0);
-        scAlbumInfo.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
         var align = compact ? TextAlignment.Center : TextAlignment.Left;
         foreach (var text in new[] { scAlbumKind, scAlbumTitleText, scAlbumArtistText, scAlbumMeta, scAlbumDescription }) text.TextAlignment = align;
+        scAlbumDescription.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         scAlbumMore.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         scAlbumButtons.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         scAlbumTitleText.FontSize = compact ? 26 : 32;
