@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -239,7 +238,7 @@ public partial class MainWindow
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var collage = new UniformGrid { Rows = 2, Columns = 2, Width = 152, Height = 152, Background = new SolidColorBrush(Color.FromRgb(0x25, 0x25, 0x25)), VerticalAlignment = VerticalAlignment.Center };
+        var collage = new System.Windows.Controls.Primitives.UniformGrid { Rows = 2, Columns = 2, Width = 152, Height = 152, Background = new SolidColorBrush(Color.FromRgb(0x25, 0x25, 0x25)), VerticalAlignment = VerticalAlignment.Center };
         UI.RoundedClip.SetRadius(collage, 10);
         foreach (var track in shelf.Tracks.Take(4))
             collage.Children.Add(new UI.Artwork { DecodeWidth = 152, Stretch = Stretch.UniformToFill, Url = track.Artwork?.Replace("-large.", "-t300x300.") });
@@ -341,7 +340,7 @@ public partial class MainWindow
             bool mood = DiscoverMoods.Contains(name);
             if (name == DiscoverMoods[0])
                 chips.Children.Add(new Border { Width = 1, Height = 20, Background = new SolidColorBrush(Color.FromRgb(0x44, 0x44, 0x44)), Margin = new Thickness(2, 5, 10, 13), VerticalAlignment = VerticalAlignment.Top });
-            var chip = new ToggleButton { Content = name, Tag = name, IsChecked = selected.Contains(name), ToolTip = mood ? $"Mood: {name}" : $"Genre: {name}" };
+            var chip = new System.Windows.Controls.Primitives.ToggleButton { Content = name, Tag = name, IsChecked = selected.Contains(name), ToolTip = mood ? $"Mood: {name}" : $"Genre: {name}" };
             if (chipStyle != null) chip.Style = chipStyle;
             else { chip.Margin = new Thickness(0, 0, 8, 8); chip.Padding = new Thickness(14, 6, 14, 6); }
             System.Windows.Automation.AutomationProperties.SetName(chip, mood ? $"{name} mood" : $"{name} genre");
@@ -359,7 +358,7 @@ public partial class MainWindow
 
     void GenreSelectionChanged(Panel chips)
     {
-        var picked = chips.Children.OfType<ToggleButton>().Where(c => c.IsChecked == true).Select(c => c.Tag as string).OfType<string>().ToArray();
+        var picked = chips.Children.OfType<System.Windows.Controls.Primitives.ToggleButton>().Where(c => c.IsChecked == true).Select(c => c.Tag as string).OfType<string>().ToArray();
         settings.ScGenres = picked;
         if (DiagnosticLibraryDirectory() == null)
         {
@@ -506,7 +505,7 @@ public partial class MainWindow
     void ClearListeningHistory()
     {
         if (scHistory.Count == 0) return;
-        if (MessageBox.Show(this, "Clear your SoundCloud listening history and today's mix? This cannot be undone.", "DIPlayer", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (System.Windows.MessageBox.Show(this, "Clear your SoundCloud listening history and today's mix? This cannot be undone.", "DIPlayer", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         scHistory.Clear();
         scHistory.Save();
         yourMix = null; yourMixDay = null; yourMixBasis = null;
