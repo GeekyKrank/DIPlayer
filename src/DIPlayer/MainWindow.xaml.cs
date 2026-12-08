@@ -280,6 +280,7 @@ public partial class MainWindow : Window
         DiscoverPanel.Visibility = value == "discover" ? Visibility.Visible : Visibility.Collapsed;
         SyncScPanels(value);
         DiscoverNav.Tag = value == "discover" ? "active" : null;
+        ScFeedNav.Tag = value == "feed" ? "active" : null; ScLikesNav.Tag = value == "likes" ? "active" : null;
         if (value != "search") SearchExtras.Visibility = Visibility.Collapsed;
         HomeNav.Tag = value is "home" or "library" ? "active" : null;
         SearchNav.Tag = value == "search" ? "active" : null;

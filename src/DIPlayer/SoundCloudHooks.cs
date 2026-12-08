@@ -27,11 +27,12 @@ public partial class MainWindow
     partial void InitScComments();
     partial void InitScAudio();
     partial void InitScLikes();
+    partial void InitScPlaylistSync();
 
     void InitializeSoundCloudFeatures()
     {
         InitScAccount(); InitScHistory(); InitScArtistPage(); InitScAlbumPage(); InitScFeed();
-        InitScFooter(); InitScComments(); InitScAudio(); InitScLikes();
+        InitScFooter(); InitScComments(); InitScAudio(); InitScLikes(); InitScPlaylistSync();
     }
 
     void SyncScPanels(string value)

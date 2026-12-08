@@ -204,7 +204,7 @@ public sealed class SoundCloudCatalog(string clientId, string clientSecret, stri
             .Select(p => new PlaylistInfo(Id(p), Text(p,"title") ?? "Playlist", Number(p,"track_count"), true, Text(p,"artwork_url"), Text(p,"created_at"))).ToList();
     }
     // ISoundCloudExtras: artist pages, albums/playlists, timed comments and statistics.
-    static JsonElement Collection(JsonElement root) => root.ValueKind == JsonValueKind.Array ? root : root.TryGetProperty("collection",out var c) && c.ValueKind == JsonValueKind.Array ? c : default;
+    static JsonElement Collection(JsonElement root) => root.ValueKind == JsonValueKind.Array ? root : root.ValueKind == JsonValueKind.Object && root.TryGetProperty("collection",out var c) && c.ValueKind == JsonValueKind.Array ? c : default;
     static IEnumerable<JsonElement> Items(JsonElement root) { var list = Collection(root); return list.ValueKind == JsonValueKind.Array ? list.EnumerateArray() : Enumerable.Empty<JsonElement>(); }
     static string? LargeImage(string? url) => url?.Replace("-large.", "-t500x500.");
     static string? Banner(JsonElement u)
