@@ -267,6 +267,8 @@ public partial class MainWindow : Window
         LibraryPanel.Visibility = Visibility.Collapsed;
         if (value != "library") { libraryArtworkCancel?.Cancel(); PlaylistSummary.Visibility = Visibility.Collapsed; PlaylistSummaryColumn.Width = new GridLength(0); }
         ImportPanel.Visibility = value == "import" ? Visibility.Visible : Visibility.Collapsed;
+        DiscoverPanel.Visibility = value == "discover" ? Visibility.Visible : Visibility.Collapsed;
+        DiscoverNav.Tag = value == "discover" ? "active" : null;
         HomeNav.Tag = value is "home" or "library" ? "active" : null;
         SearchNav.Tag = value == "search" ? "active" : null;
         QueueNav.Tag = value == "queue" ? "active" : null;
@@ -596,6 +598,8 @@ public partial class MainWindow : Window
         var track = automatic && settings.RepeatMode == 2 && current != null ? current : queue.Navigate(direction, settings.RepeatMode == 1, settings.Shuffle);
         if (track != null)
             await Guard(() => Play(track, 0, direction));
+        else if (direction > 0 && await ExtendQueueWithRadio() && queue.Navigate(1, false, settings.Shuffle) is { } radio)
+            await Guard(() => Play(radio, 0, 1));
         else
             SetStatus(direction > 0 ? "End of queue" : "Start of queue");
     }

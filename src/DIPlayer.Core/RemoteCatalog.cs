@@ -1,7 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 namespace DIPlayer.Core;
-public sealed class RemoteCatalog : ICatalog, IDisposable
+public sealed class RemoteCatalog : ICatalog, IDiscoveryCatalog, IDisposable
 {
     readonly HttpClient http;
     public RemoteCatalog(string endpoint)
@@ -38,5 +38,8 @@ public sealed class RemoteCatalog : ICatalog, IDisposable
     public Task<Track> GetTrack(string id,CancellationToken ct) => Get<Track>($"tracks/{E(id)}",ct);
     public Task<List<Track>> GetTracks(IReadOnlyList<string> ids,CancellationToken ct)=>Get<List<Track>>($"tracks?ids={E(string.Join(",",ids))}",ct);
     public Task<string> Stream(string id,CancellationToken ct) => Get<string>($"tracks/{E(id)}/stream",ct);
+    public Task<TrackPage> Related(string id,CancellationToken ct) => Get<TrackPage>($"tracks/{E(id)}/related",ct);
+    public Task<TrackPage> Genre(string genre,string? next,CancellationToken ct) => Get<TrackPage>($"genres/tracks?genre={E(genre)}&next={E(next)}",ct);
+    public Task<TrackPage> UserTracks(string userId,string? next,CancellationToken ct) => Get<TrackPage>($"users/{E(userId)}/tracks?next={E(next)}",ct);
     public void Dispose() => http.Dispose();
 }

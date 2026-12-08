@@ -113,6 +113,7 @@
     <Button Background="Transparent" Width="62" Height="68" Padding="0" Margin="-8,-8,-8,7" shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Home" Click="HomeView"><Image x:Name="BrandMascot" Width="46" Height="58" Stretch="Uniform"><Image.Source><BitmapImage UriSource="Assets/bulldog-logo.png" DecodePixelHeight="128" CacheOption="OnLoad" /></Image.Source></Image></Button>
     <Button x:Name="HomeNav" Tag="active" Style="{StaticResource RailButton}" Content="{x:Static ui:Symbols.Home}" ToolTip="Library · Home" AutomationProperties.Name="Library" Click="HomeView" />
     <StackPanel x:Name="SoundCloudRail">
+    <Button x:Name="DiscoverNav" Style="{StaticResource RailButton}" Content="{x:Static ui:Symbols.Music}" ToolTip="SoundCloud · Discover" AutomationProperties.Name="Discover" Click="SoundCloudDiscoverView" />
     <Button x:Name="SearchNav" Style="{StaticResource RailButton}" Content="{x:Static ui:Symbols.Search}" ToolTip="Search" AutomationProperties.Name="Search" Click="SearchView" />
     <Button x:Name="QueueNav" Style="{StaticResource RailButton}" Content="{x:Static ui:Symbols.Queue}" ToolTip="Queue" AutomationProperties.Name="Queue" Click="QueueView" />
     <Button x:Name="ImportNav" Style="{StaticResource RailButton}" Content="{x:Static ui:Symbols.Import}" ToolTip="Import a public playlist by URL" AutomationProperties.Name="Import by URL" Click="ImportClick" />
@@ -141,6 +142,14 @@
    </Grid>
    <StackPanel Grid.Column="1" x:Name="SoundCloudServiceSwitch" Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,6"><TextBlock Text="SC" FontSize="11" VerticalAlignment="Center" Margin="0,0,7,0" /><ToggleButton x:Name="HeaderModeSwitch" Style="{StaticResource CompactServiceSwitch}" Checked="BrowserModeChanged" Unchecked="BrowserModeChanged" ToolTip="Switch between SoundCloud and YouTube Music" AutomationProperties.Name="Switch music service" /><TextBlock Text="YT" FontSize="11" VerticalAlignment="Center" Margin="7,0,0,0" /></StackPanel>
    <Grid Grid.Column="1" Grid.Row="2" x:Name="HomePanel" IsHitTestVisible="False" />
+   <Grid Grid.Column="1" Grid.Row="2" x:Name="DiscoverPanel" Visibility="Collapsed" Margin="24,0,8,16">
+    <ScrollViewer x:Name="DiscoverScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
+     <StackPanel Margin="0,0,16,0">
+      <Grid Margin="0,0,0,14"><StackPanel><TextBlock Text="Discover." FontSize="30" FontWeight="Bold" /><TextBlock x:Name="DiscoverStatus" Text="Fresh tracks from SoundCloud." Foreground="#AAAAAA" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap" /></StackPanel><Button Content="Refresh" Click="RefreshSoundCloudDiscover" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="14,8" /></Grid>
+      <StackPanel x:Name="DiscoverShelves" />
+     </StackPanel>
+    </ScrollViewer>
+   </Grid>
    <Grid Grid.Column="1" ui:Motion.Reveal="True" x:Name="LibraryPanel" Grid.Row="2" Visibility="Collapsed" Margin="24,0,24,16">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
     <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Your library." FontSize="30" FontWeight="Bold"/><TextBlock Text="Your favourites, always within reach." Foreground="#AAAAAA" FontSize="12" Margin="0,5,0,4"/></StackPanel><TextBlock x:Name="LibraryImportStatus" Grid.Column="1" Margin="20,0,0,0" VerticalAlignment="Center" Foreground="#AAAAAA" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" /></Grid>

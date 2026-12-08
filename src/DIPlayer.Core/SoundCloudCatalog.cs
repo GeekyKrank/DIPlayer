@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace DIPlayer.Core;
 
 // Only this trusted adapter needs application credentials. Never embed these in a distributed binary.
-public sealed class SoundCloudCatalog(string clientId, string clientSecret, string? tokenFile = null) : ICatalog, IDisposable
+public sealed class SoundCloudCatalog(string clientId, string clientSecret, string? tokenFile = null) : ICatalog, IDiscoveryCatalog, IDisposable
 {
     readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
     readonly SemaphoreSlim tokenLock = new(1, 1);
@@ -162,6 +162,31 @@ public sealed class SoundCloudCatalog(string clientId, string clientSecret, stri
         using var json=await Json("/tracks?ids="+Uri.EscapeDataString(string.Join(",",ids))+"&limit=25&linked_partitioning=true",ct);
         return Page(json.RootElement).Tracks;
     }
+    public static string SafeId(string id)
+    {
+        if (id.Length is < 1 or > 100 || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is ':' or '-' or '_')) throw new CatalogException("Invalid identifier.");
+        return Uri.EscapeDataString(id);
+    }
+    public static readonly string[] Genres = ["Electronic", "Hip-hop & Rap", "Phonk", "House", "Techno", "Drum & Bass", "Pop", "Lo-fi", "Rock", "Ambient"];
+    public async Task<TrackPage> Related(string id, CancellationToken ct)
+    {
+        using var json = await Json($"/tracks/{SafeId(id)}/related?limit=25&linked_partitioning=true&access=playable", ct);
+        return Page(json.RootElement);
+    }
+    public async Task<TrackPage> Genre(string genre, string? next, CancellationToken ct)
+    {
+        if (genre.Length is < 1 or > 40) throw new CatalogException("Invalid genre.");
+        if (next != null && SafeApi(next).AbsolutePath != "/tracks") throw new CatalogException("Invalid genre cursor.");
+        using var json = await Json(next ?? $"/tracks?genres={Uri.EscapeDataString(genre)}&limit=25&linked_partitioning=true&access=playable", ct);
+        return Page(json.RootElement);
+    }
+    public async Task<TrackPage> UserTracks(string userId, string? next, CancellationToken ct)
+    {
+        string path = $"/users/{SafeId(userId)}/tracks";
+        if (next != null && SafeApi(next).AbsolutePath != path) throw new CatalogException("Invalid artist cursor.");
+        using var json = await Json(next ?? path + "?limit=25&linked_partitioning=true&access=playable", ct);
+        return Page(json.RootElement);
+    }
     public async Task<string> Stream(string id, CancellationToken ct)
     {
         var track = await GetTrack(id, ct);
@@ -195,8 +220,10 @@ public sealed class SoundCloudCatalog(string clientId, string clientSecret, stri
     {
         string id = Id(r);
         bool missing = !r.TryGetProperty("title",out _);
-        string artist = r.TryGetProperty("user",out var user) ? Text(user,"username") ?? "Unknown artist" : "Unknown artist";
-        return new Track(id, Text(r,"title") ?? $"Unavailable track {id}", Text(r,"metadata_artist") ?? artist, Number(r,"duration"), Text(r,"artwork_url"), Text(r,"permalink_url") ?? "", Text(r,"access") ?? "unknown", missing ? "Track details unavailable" : ExplicitRestriction(Text(r,"access_reason")));
+        bool hasUser = r.TryGetProperty("user",out var user) && user.ValueKind == JsonValueKind.Object;
+        string artist = hasUser ? Text(user,"username") ?? "Unknown artist" : "Unknown artist";
+        string? artistId = hasUser ? Id(user) : null;
+        return new Track(id, Text(r,"title") ?? $"Unavailable track {id}", Text(r,"metadata_artist") ?? artist, Number(r,"duration"), Text(r,"artwork_url") ?? (hasUser ? Text(user,"avatar_url") : null), Text(r,"permalink_url") ?? "", Text(r,"access") ?? "unknown", missing ? "Track details unavailable" : ExplicitRestriction(Text(r,"access_reason")), string.IsNullOrEmpty(artistId) ? null : artistId);
     }
     static TrackPage Page(JsonElement root)
     {

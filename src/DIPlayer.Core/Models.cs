@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace DIPlayer.Core;
 
-public sealed record Track(string Id, string Title, string Artist, long DurationMs, string? Artwork, string Permalink, string Access, string? Issue = null)
+public sealed record Track(string Id, string Title, string Artist, long DurationMs, string? Artwork, string Permalink, string Access, string? Issue = null, string? ArtistId = null)
 {
     public string Duration => TimeSpan.FromMilliseconds(DurationMs).ToString(DurationMs >= 3600000 ? @"h\:mm\:ss" : @"m\:ss");
     public string Description => $"{Artist}  ·  {Duration}";
@@ -32,4 +32,12 @@ public interface ICatalog
     Task<Track> GetTrack(string id, CancellationToken ct);
     Task<List<Track>> GetTracks(IReadOnlyList<string> ids, CancellationToken ct);
     Task<string> Stream(string id, CancellationToken ct);
+}
+
+/// <summary>SoundCloud discovery: related tracks, genre charts and artist pages.</summary>
+public interface IDiscoveryCatalog
+{
+    Task<TrackPage> Related(string id, CancellationToken ct);
+    Task<TrackPage> Genre(string genre, string? next, CancellationToken ct);
+    Task<TrackPage> UserTracks(string userId, string? next, CancellationToken ct);
 }
