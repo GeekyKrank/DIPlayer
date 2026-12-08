@@ -39,6 +39,8 @@ public partial class MainWindow
             _ = LoadScFooterStats(track);
         };
         timer.Tick += (_, _) => SyncScFooter();
+        // RefreshCurrent rewrites the title as soon as a new track is chosen; follow it without waiting for the timer.
+        System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock))?.AddValueChanged(NowTitle, (_, _) => SyncScFooter());
         HookScFooterAccount();
         SyncScFooter();
     }

@@ -26,10 +26,10 @@ public partial class MainWindow
     async void SyncPlaylistToSoundCloud(object s, RoutedEventArgs e)
     {
         if (playlistId is not { } id) { SetStatus("Choose a playlist."); return; }
-        if (ScAccount() is not { SignedIn: true, UserId: { Length: > 0 } user } account) { SetStatus("Sign in to SoundCloud to sync playlists"); return; }
+        if (ScSyncAccount() is not { } signedIn) { SetStatus("Sign in to SoundCloud to sync playlists"); return; }
         scSyncPending.Remove(id);
         SyncPlaylistButton.IsEnabled = false;
-        try { await ScSyncPlaylist(id, account, user, manual: true); }
+        try { await ScSyncPlaylist(id, signedIn.Account, signedIn.User, manual: true); }
         finally { SyncPlaylistButton.IsEnabled = true; }
     }
 
@@ -47,12 +47,15 @@ public partial class MainWindow
     {
         scSyncTimer.Stop();
         if (scSyncPending.Count == 0) return;
-        if (quitting || ScAccount() is not { SignedIn: true, UserId: { Length: > 0 } user } account) { scSyncPending.Clear(); return; }
+        if (quitting || ScSyncAccount() is not { } signedIn) { scSyncPending.Clear(); return; }
         var ids = scSyncPending.ToArray();
         scSyncPending.Clear();
         foreach (string id in ids)
-            await ScSyncPlaylist(id, account, user, manual: false);
+            await ScSyncPlaylist(id, signedIn.Account, signedIn.User, manual: false);
     }
+
+    (ISoundCloudAccount Account, string User)? ScSyncAccount() =>
+        ScAccount() is { SignedIn: true, UserId: { Length: > 0 } user } account ? (account, user) : null;
 
     async Task ScSyncPlaylist(string localId, ISoundCloudAccount account, string user, bool manual)
     {
@@ -134,7 +137,7 @@ public partial class MainWindow
             // Account imports include liked playlists of other people: check the owner before ever writing.
             try
             {
-                var extras = ScExtras() ?? throw new CatalogException("Could not check who owns this SoundCloud playlist.");
+                var extras = ScExtras() ?? throw new CatalogException("could not check who owns this SoundCloud playlist.");
                 var details = await extras.Playlist(imported.Remote, CancellationToken.None);
                 owned = ScSameUser(details.ArtistId, user);
                 scPlaylistOwned[key] = owned;

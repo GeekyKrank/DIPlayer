@@ -9,7 +9,8 @@ namespace DIPlayer;
 // Native SoundCloud home: related tracks, artist shelf and genre charts. No browser involved.
 public partial class MainWindow
 {
-    sealed record DiscoverShelf(string Title, List<Track> Tracks, string? ArtistId = null);
+    // Kind: null for plain shelves, "history" (Recently played), "mix" (Your Mix) or "genre" (genre picker shelves).
+    sealed record DiscoverShelf(string Title, List<Track> Tracks, string? ArtistId = null, string? Kind = null);
     readonly List<DiscoverShelf> discoverShelves = [];
     DateTimeOffset discoverLoaded;
     string? discoverSeed;
@@ -22,17 +23,22 @@ public partial class MainWindow
     {
         if (browserMode) return;
         SetView("discover");
+        CloseHistoryPage();
         string? seed = current?.Id ?? queue.Tracks.LastOrDefault()?.Id;
         if (discoverShelves.Count == 0 || DateTimeOffset.UtcNow - discoverLoaded > TimeSpan.FromMinutes(30) || seed != discoverSeed)
             await Guard(LoadDiscover);
         else RenderDiscover();
     }
 
-    async void RefreshSoundCloudDiscover(object sender, RoutedEventArgs e) => await Guard(LoadDiscover);
+    // Refresh also builds a fresh "Your Mix" instead of today's cached one.
+    async void RefreshSoundCloudDiscover(object sender, RoutedEventArgs e) => await Guard(() => LoadDiscover(true));
 
-    async Task LoadDiscover()
+    Task LoadDiscover() => LoadDiscover(false);
+    async Task LoadDiscover(bool regenerateMix)
     {
         discoverCancel?.Cancel();
+        genreCancel?.Cancel();
+        CloseHistoryPage();
         discoverCancel = new();
         var ct = discoverCancel.Token;
         var api = Discovery();
@@ -42,20 +48,22 @@ public partial class MainWindow
         DiscoverStatus.Text = "Loading…";
         var seedTrack = current ?? queue.Tracks.LastOrDefault();
         discoverSeed = seedTrack?.Id;
+        await AddRecentlyPlayedShelf(ct);
+        await AddYourMixShelf(api, regenerateMix, ct);
         if (seedTrack != null)
         {
             await AddShelf($"Because you listened to {seedTrack.Title}", () => api.Related(seedTrack.Id, ct), ct);
             if (seedTrack.ArtistId != null)
                 await AddShelf($"More from {seedTrack.Artist}", () => api.UserTracks(seedTrack.ArtistId, null, ct), ct, seedTrack.ArtistId);
         }
-        // Shuffle genres so the page feels different on every refresh; load a handful to respect rate limits.
-        foreach (string genre in SoundCloudCatalog.Genres.OrderBy(_ => Random.Shared.Next()).Take(seedTrack == null ? 6 : 4))
-            await AddShelf(genre, () => api.Genre(genre, null, ct), ct);
+        // Genres picked in the genre bar; with none picked, a shuffled handful (respecting rate limits).
+        try { await LoadGenreShelves(seedTrack == null ? 6 : 4); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { } // the genre picker restarted only the genre shelves
         discoverLoaded = DateTimeOffset.UtcNow;
         DiscoverStatus.Text = discoverShelves.Count == 0 ? "SoundCloud returned nothing. Try Refresh." : "Fresh tracks from SoundCloud.";
     }
 
-    async Task AddShelf(string title, Func<Task<TrackPage>> load, CancellationToken ct, string? artistId = null)
+    async Task AddShelf(string title, Func<Task<TrackPage>> load, CancellationToken ct, string? artistId = null, string? kind = null)
     {
         try
         {
@@ -63,29 +71,39 @@ public partial class MainWindow
             ct.ThrowIfCancellationRequested();
             var tracks = page.Tracks.Where(t => t.Access == "playable").DistinctBy(t => t.Id).Take(20).ToList();
             if (tracks.Count == 0) return;
-            var shelf = new DiscoverShelf(title, tracks, artistId);
-            discoverShelves.Add(shelf);
-            if (view == "discover") DiscoverShelves.Children.Add(BuildShelf(shelf));
+            AppendShelf(new DiscoverShelf(title, tracks, artistId, kind));
         }
         catch (CatalogException) { } // One empty or failing shelf should not hide the rest.
     }
 
     void RenderDiscover()
     {
+        CloseHistoryPage();
         DiscoverShelves.Children.Clear();
         foreach (var shelf in discoverShelves) DiscoverShelves.Children.Add(BuildShelf(shelf));
     }
 
     UIElement BuildShelf(DiscoverShelf shelf)
     {
-        var root = new StackPanel { Margin = new Thickness(0, 0, 0, 22) };
-        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-        var playAll = new Button { Content = "Play all", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(8, 0, 0, 0) };
-        playAll.Click += async (_, _) => await Guard(() => PlayShelf(shelf, 0));
-        DockPanel.SetDock(playAll, Dock.Right);
-        header.Children.Add(playAll);
-        header.Children.Add(new TextBlock { Text = shelf.Title, FontSize = 20, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
-        root.Children.Add(header);
+        var root = new StackPanel { Margin = new Thickness(0, 0, 0, 22), Tag = shelf };
+        if (shelf.Kind == "mix") root.Children.Add(BuildMixCard(shelf));
+        else
+        {
+            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var playAll = new Button { Content = "Play all", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(8, 0, 0, 0) };
+            playAll.Click += async (_, _) => await Guard(() => PlayShelf(shelf, 0));
+            DockPanel.SetDock(playAll, Dock.Right);
+            header.Children.Add(playAll);
+            if (shelf.Kind == "history")
+            {
+                var seeAll = new Button { Content = "See all", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(8, 0, 0, 0), Background = Brushes.Transparent, ToolTip = "Full listening history" };
+                seeAll.Click += async (_, _) => await Guard(ShowHistoryPage);
+                DockPanel.SetDock(seeAll, Dock.Right);
+                header.Children.Add(seeAll);
+            }
+            header.Children.Add(new TextBlock { Text = shelf.Title, FontSize = 20, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+            root.Children.Add(header);
+        }
         var cards = new StackPanel { Orientation = Orientation.Horizontal };
         for (int i = 0; i < shelf.Tracks.Count; i++) cards.Children.Add(BuildCard(shelf, i));
         var scroll = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = cards, Padding = new Thickness(0, 0, 0, 6) };
