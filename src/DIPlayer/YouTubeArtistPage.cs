@@ -122,7 +122,7 @@ public partial class MainWindow
     {
         var first=youtubeItems.FirstOrDefault(i=>i.Kind=="Track"&&!i.IsVideo);
         if(first==null)return;
-        settings.Shuffle=false;SyncPlaybackModes();
+        settings.Shuffle=false;SyncPlaybackModes();ScheduleSettingsSave();
         await Guard(()=>PlayYouTubeKey(first.Key));
     }
     void ShareYouTubeArtist(object sender,RoutedEventArgs e)
@@ -135,7 +135,7 @@ public partial class MainWindow
     {
         var first=youtubeItems.FirstOrDefault(i=>i.Kind=="Track"&&!i.IsVideo);
         if(first==null)return;
-        settings.Shuffle=true;SyncPlaybackModes();
+        settings.Shuffle=true;SyncPlaybackModes();ScheduleSettingsSave();
         await Guard(()=>PlayYouTubeKey(first.Key));
     }
     async void YouTubeArtistActionClick(object sender,RoutedEventArgs e)

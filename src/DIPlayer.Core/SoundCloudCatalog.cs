@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace DIPlayer.Core;
 
 // Only this trusted adapter needs application credentials. Never embed these in a distributed binary.
-public sealed class SoundCloudCatalog(string clientId, string clientSecret, string? tokenFile = null) : ICatalog, IDisposable
+public sealed class SoundCloudCatalog(string clientId, string clientSecret, string? tokenFile = null) : ICatalog, IDiscoveryCatalog, ISoundCloudExtras, IDisposable
 {
     readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
     readonly SemaphoreSlim tokenLock = new(1, 1);
@@ -162,6 +162,135 @@ public sealed class SoundCloudCatalog(string clientId, string clientSecret, stri
         using var json=await Json("/tracks?ids="+Uri.EscapeDataString(string.Join(",",ids))+"&limit=25&linked_partitioning=true",ct);
         return Page(json.RootElement).Tracks;
     }
+    public static string SafeId(string id)
+    {
+        if (id.Length is < 1 or > 100 || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is ':' or '-' or '_')) throw new CatalogException("Invalid identifier.");
+        return Uri.EscapeDataString(id);
+    }
+    public static readonly string[] Genres = ["Electronic", "Hip-hop & Rap", "Phonk", "House", "Techno", "Drum & Bass", "Pop", "Lo-fi", "Rock", "Ambient"];
+    public async Task<TrackPage> Related(string id, CancellationToken ct)
+    {
+        using var json = await Json($"/tracks/{SafeId(id)}/related?limit=25&linked_partitioning=true&access=playable", ct);
+        return Page(json.RootElement);
+    }
+    public async Task<TrackPage> Genre(string genre, string? next, CancellationToken ct)
+    {
+        if (genre.Length is < 1 or > 40) throw new CatalogException("Invalid genre.");
+        if (next != null && SafeApi(next).AbsolutePath != "/tracks") throw new CatalogException("Invalid genre cursor.");
+        using var json = await Json(next ?? $"/tracks?genres={Uri.EscapeDataString(genre)}&limit=25&linked_partitioning=true&access=playable", ct);
+        return Page(json.RootElement);
+    }
+    public async Task<TrackPage> UserTracks(string userId, string? next, CancellationToken ct)
+    {
+        string path = $"/users/{SafeId(userId)}/tracks";
+        if (next != null && SafeApi(next).AbsolutePath != path) throw new CatalogException("Invalid artist cursor.");
+        using var json = await Json(next ?? path + "?limit=25&linked_partitioning=true&access=playable", ct);
+        return Page(json.RootElement);
+    }
+    public async Task<List<ArtistInfo>> SearchArtists(string query, CancellationToken ct)
+    {
+        if (query.Length is < 1 or > 200) throw new CatalogException("Search: enter between 1 and 200 characters.");
+        using var json = await Json($"/users?q={Uri.EscapeDataString(query)}&limit=10", ct);
+        var list = json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement : json.RootElement.GetProperty("collection");
+        return list.EnumerateArray().Select(u => new ArtistInfo(Id(u), Text(u,"username") ?? "Artist", Text(u,"avatar_url"), Number(u,"followers_count"), Number(u,"track_count")))
+            .Where(a => a.Id.Length > 0 && a.TrackCount > 0).OrderByDescending(a => a.Followers).ToList();
+    }
+    public async Task<List<PlaylistInfo>> SearchPlaylists(string query, CancellationToken ct)
+    {
+        if (query.Length is < 1 or > 200) throw new CatalogException("Search: enter between 1 and 200 characters.");
+        using var json = await Json($"/playlists?q={Uri.EscapeDataString(query)}&limit=10&show_tracks=false", ct);
+        var list = json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement : json.RootElement.GetProperty("collection");
+        return list.EnumerateArray().Where(p => Text(p,"sharing") != "private" && Number(p,"track_count") > 0)
+            .Select(p => new PlaylistInfo(Id(p), Text(p,"title") ?? "Playlist", Number(p,"track_count"), true, Text(p,"artwork_url"), Text(p,"created_at"))).ToList();
+    }
+    // ISoundCloudExtras: artist pages, albums/playlists, timed comments and statistics.
+    static JsonElement Collection(JsonElement root) => root.ValueKind == JsonValueKind.Array ? root : root.ValueKind == JsonValueKind.Object && root.TryGetProperty("collection",out var c) && c.ValueKind == JsonValueKind.Array ? c : default;
+    static IEnumerable<JsonElement> Items(JsonElement root) { var list = Collection(root); return list.ValueKind == JsonValueKind.Array ? list.EnumerateArray() : Enumerable.Empty<JsonElement>(); }
+    static string? LargeImage(string? url) => url?.Replace("-large.", "-t500x500.");
+    static string? Banner(JsonElement u)
+    {
+        if (!u.TryGetProperty("visuals",out var v)) return null;
+        if (v.ValueKind == JsonValueKind.Object && v.TryGetProperty("visuals",out var inner)) v = inner;
+        if (v.ValueKind != JsonValueKind.Array) return null;
+        foreach (var item in v.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.Object && Text(item,"visual_url") is { Length: > 0 } url) return url;
+        return null;
+    }
+    public async Task<ArtistProfile> Artist(string userId, CancellationToken ct)
+    {
+        using var json = await Json($"/users/{SafeId(userId)}", ct);
+        var u = json.RootElement;
+        if (u.ValueKind != JsonValueKind.Object) throw new CatalogException("Artist not found.", 404);
+        string id = Id(u);
+        return new ArtistProfile(id.Length > 0 ? id : userId, Text(u,"username") ?? Text(u,"full_name") ?? "Artist", LargeImage(Text(u,"avatar_url")), Banner(u),
+            Text(u,"description"), Text(u,"city"), Number(u,"followers_count"), Number(u,"followings_count"), Number(u,"track_count"),
+            Number(u,"playlist_count"), Text(u,"permalink_url") ?? "");
+    }
+    static bool IsAlbumKind(string? kind) => kind?.ToLowerInvariant() is "album" or "ep" or "single" or "compilation";
+    static string? ReleaseDate(JsonElement p)
+    {
+        if (Text(p,"release_date") is { Length: > 0 } date) return date;
+        int year = Number(p,"release_year");
+        if (year <= 0) return null;
+        int month = Number(p,"release_month"), day = Number(p,"release_day");
+        return month is >= 1 and <= 12 ? day is >= 1 and <= 31 ? $"{year:D4}-{month:D2}-{day:D2}" : $"{year:D4}-{month:D2}" : $"{year:D4}";
+    }
+    static PlaylistDetails ParsePlaylist(JsonElement p)
+    {
+        bool hasUser = p.TryGetProperty("user",out var user) && user.ValueKind == JsonValueKind.Object;
+        string? artistId = hasUser ? Id(user) : null;
+        bool isAlbum = IsAlbumKind(Text(p,"playlist_type")) || IsAlbumKind(Text(p,"set_type"))
+            || (p.TryGetProperty("is_album",out var flag) && flag.ValueKind == JsonValueKind.True);
+        var info = new PlaylistInfo(Id(p), Text(p,"title") ?? "Playlist", Number(p,"track_count"), Text(p,"sharing") != "private",
+            Text(p,"artwork_url") ?? (hasUser ? Text(user,"avatar_url") : null), Text(p,"created_at"));
+        return new PlaylistDetails(info, Text(p,"metadata_artist") is { Length: > 0 } meta ? meta : hasUser ? Text(user,"username") ?? "Unknown artist" : "Unknown artist",
+            string.IsNullOrEmpty(artistId) ? null : artistId, Text(p,"description"), Text(p,"genre"), ReleaseDate(p), isAlbum, Long(p,"duration"), Text(p,"permalink_url") ?? "");
+    }
+    public async Task<List<PlaylistDetails>> ArtistPlaylists(string userId, CancellationToken ct)
+    {
+        string path = $"/users/{SafeId(userId)}/playlists";
+        var result = new List<PlaylistDetails>();
+        string? next = path + "?show_tracks=false&limit=50&linked_partitioning=true";
+        for (int page = 0; page < 4 && next != null; page++)
+        {
+            if (page > 0 && SafeApi(next).AbsolutePath != path) break;
+            using var json = await Json(next, ct);
+            result.AddRange(Items(json.RootElement).Where(p => p.ValueKind == JsonValueKind.Object).Select(ParsePlaylist)
+                .Where(p => p.Info.Id.Length > 0 && p.Info.Public && p.Info.Count > 0));
+            next = json.RootElement.ValueKind == JsonValueKind.Object ? Text(json.RootElement,"next_href") : null;
+        }
+        return result.DistinctBy(p => p.Info.Id).ToList();
+    }
+    public async Task<PlaylistDetails> Playlist(string playlistId, CancellationToken ct)
+    {
+        using var json = await Json($"/playlists/{SafeId(playlistId)}?show_tracks=false", ct);
+        var r = json.RootElement;
+        if (r.ValueKind != JsonValueKind.Object) throw new CatalogException("Track or playlist not found. It may have been removed or made private.", 404);
+        var details = ParsePlaylist(r);
+        if (!details.Info.Public) throw new CatalogException("This playlist is private.", 403);
+        return details;
+    }
+    public async Task<List<TrackComment>> Comments(string trackId, CancellationToken ct)
+    {
+        using var json = await Json($"/tracks/{SafeId(trackId)}/comments?limit=200&linked_partitioning=true", ct);
+        return Items(json.RootElement).Where(c => c.ValueKind == JsonValueKind.Object).Select(c =>
+        {
+            bool hasUser = c.TryGetProperty("user",out var user) && user.ValueKind == JsonValueKind.Object;
+            return new TrackComment(Id(c), Text(c,"body") ?? "", Math.Max(0, Long(c,"timestamp")),
+                hasUser ? Text(user,"username") ?? "SoundCloud user" : "SoundCloud user", hasUser ? Text(user,"avatar_url") : null);
+        }).Where(c => !string.IsNullOrWhiteSpace(c.Body)).Take(200).OrderBy(c => c.TimestampMs).ToList();
+    }
+    public async Task<TrackStats> Stats(string trackId, CancellationToken ct)
+    {
+        using var json = await Json($"/tracks/{SafeId(trackId)}", ct);
+        var r = json.RootElement;
+        if (r.ValueKind != JsonValueKind.Object) throw new CatalogException("Track or playlist not found. It may have been removed or made private.", 404);
+        long likes = Long(r,"likes_count");
+        if (likes == 0) likes = Long(r,"favoritings_count");
+        string id = Id(r);
+        return new TrackStats(id.Length > 0 ? id : trackId, Long(r,"playback_count"), likes, Long(r,"reposts_count"), Long(r,"comment_count"),
+            Text(r,"genre") is { Length: > 0 } genre ? genre : null, Text(r,"created_at"), Text(r,"waveform_url"));
+    }
     public async Task<string> Stream(string id, CancellationToken ct)
     {
         var track = await GetTrack(id, ct);
@@ -189,14 +318,17 @@ public sealed class SoundCloudCatalog(string clientId, string clientSecret, stri
             throw new CatalogException("Invalid audio CDN URL.");
     }
     static string? Text(JsonElement r, string name) => r.TryGetProperty(name,out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
-    static int Number(JsonElement r, string name) => r.TryGetProperty(name,out var p) && p.TryGetInt32(out int n) ? n : 0;
+    static int Number(JsonElement r, string name) => r.TryGetProperty(name,out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out int n) ? n : 0;
+    static long Long(JsonElement r, string name) => r.TryGetProperty(name,out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt64(out long n) ? n : 0;
     static string Id(JsonElement r) => r.TryGetProperty("id",out var id) ? id.ToString() : Text(r,"urn") ?? "";
     public static Track ParseTrack(JsonElement r)
     {
         string id = Id(r);
         bool missing = !r.TryGetProperty("title",out _);
-        string artist = r.TryGetProperty("user",out var user) ? Text(user,"username") ?? "Unknown artist" : "Unknown artist";
-        return new Track(id, Text(r,"title") ?? $"Unavailable track {id}", Text(r,"metadata_artist") ?? artist, Number(r,"duration"), Text(r,"artwork_url"), Text(r,"permalink_url") ?? "", Text(r,"access") ?? "unknown", missing ? "Track details unavailable" : ExplicitRestriction(Text(r,"access_reason")));
+        bool hasUser = r.TryGetProperty("user",out var user) && user.ValueKind == JsonValueKind.Object;
+        string artist = hasUser ? Text(user,"username") ?? "Unknown artist" : "Unknown artist";
+        string? artistId = hasUser ? Id(user) : null;
+        return new Track(id, Text(r,"title") ?? $"Unavailable track {id}", Text(r,"metadata_artist") ?? artist, Number(r,"duration"), Text(r,"artwork_url") ?? (hasUser ? Text(user,"avatar_url") : null), Text(r,"permalink_url") ?? "", Text(r,"access") ?? "unknown", missing ? "Track details unavailable" : ExplicitRestriction(Text(r,"access_reason")), string.IsNullOrEmpty(artistId) ? null : artistId);
     }
     static TrackPage Page(JsonElement root)
     {

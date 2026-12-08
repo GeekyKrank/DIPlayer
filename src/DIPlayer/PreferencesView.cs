@@ -24,6 +24,8 @@ public partial class MainWindow
         ArtworkQualityPreference.SelectedIndex = Math.Clamp(settings.ArtworkQuality, 0, 2);
         CompactRowsPreference.IsChecked = settings.CompactRows;
         TrackStatsPreference.IsChecked = settings.ShowTrackStats;
+        NormalizePreference.IsChecked = settings.ScNormalize;
+        CrossfadePreference.SelectedIndex = ScCrossfadeIndex(settings.ScCrossfadeSeconds);
         preferencesInitializing = false;
         ApplyPreferences();
     }
@@ -40,6 +42,8 @@ public partial class MainWindow
         settings.ArtworkQuality = Math.Clamp(ArtworkQualityPreference.SelectedIndex, 0, 2);
         settings.CompactRows = CompactRowsPreference.IsChecked == true;
         settings.ShowTrackStats = TrackStatsPreference.IsChecked == true;
+        settings.ScNormalize = NormalizePreference.IsChecked == true;
+        settings.ScCrossfadeSeconds = ScCrossfadeChoices[Math.Clamp(CrossfadePreference.SelectedIndex, 0, ScCrossfadeChoices.Length - 1)];
         ApplyPreferences();
         if (DiagnosticLibraryDirectory() == null) _ = Guard(() => { settings.Save(); return Task.CompletedTask; });
     }
@@ -48,6 +52,7 @@ public partial class MainWindow
         UI.Motion.SetEnabled(this, settings.MotionEnabled);
         Resources["TrackRowPadding"] = new Thickness(10, settings.CompactRows ? 4 : 9, 10, settings.CompactRows ? 4 : 9);
         UI.Artwork.QualityMode = settings.ArtworkQuality;
+        player.Normalize = settings.ScNormalize;
         LyricsBackdrop.Effect = settings.SoftBackdrop ? new BlurEffect { Radius = 60, RenderingBias = RenderingBias.Performance } : null;
         LyricsBackdrop.CacheMode = settings.SoftBackdrop ? new BitmapCache { RenderAtScale = .3 } : null;
         LyricsBackdrop.Opacity = settings.SoftBackdrop ? .6 : 0;

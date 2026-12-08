@@ -17,11 +17,13 @@ public sealed class Settings
     public bool LibraryTableView { get; set; }
     public int RepeatMode { get; set; }
     public bool Shuffle { get; set; }
+    public bool SmartShuffle { get; set; }
     public bool OldestPlaylistsFirst { get; set; }
     public bool YouTubeBrowserMode { get; set; }
     public bool DiscordPresenceEnabled { get; set; } = true;
     public string[] SearchHistorySC { get; set; } = [];
     public string[] SearchHistoryYT { get; set; } = [];
+    public string[] ScGenres { get; set; } = []; // Discover genre/mood picker
     public bool EqualizerEnabled { get; set; }
     public double[] EqualizerGains { get; set; } = new double[6];
     public bool EqualizerHeadroom { get; set; } = true;
@@ -37,6 +39,9 @@ public sealed class Settings
     public bool CompactRows { get; set; }
     public bool ShowTrackStats { get; set; }
     public bool AeroTheme { get; set; }
+    public bool ScNormalize { get; set; } = true;
+    public int ScCrossfadeSeconds { get; set; }
+    public bool ScShowComments { get; set; } = true;
     public Dictionary<string, double> LyricsOffsets { get; set; } = [];
     static string FilePath => Path.Combine(LibraryStore.DataDirectory, "settings.json");
     public static Settings Load()

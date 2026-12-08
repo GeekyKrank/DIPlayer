@@ -12,6 +12,8 @@ public sealed class LibraryStore : IDisposable
 {
     readonly SqliteConnection db;
     readonly string snapshotPath;
+    /// <summary>Raised with the playlist id after its tracks are added, removed or reordered.</summary>
+    public event Action<string>? PlaylistChanged;
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DIPlayer");
     public LibraryStore(string? directory = null)
     {
@@ -27,6 +29,7 @@ public sealed class LibraryStore : IDisposable
         Exec("CREATE TABLE IF NOT EXISTS hidden_entries(entry INTEGER PRIMARY KEY)");
         Exec("CREATE TABLE IF NOT EXISTS playlist_artwork(playlist TEXT PRIMARY KEY,url TEXT NOT NULL)");
         Exec("CREATE TABLE IF NOT EXISTS playlist_covers(playlist TEXT PRIMARY KEY,image BLOB NOT NULL)");
+        Exec("CREATE TABLE IF NOT EXISTS playlist_soundcloud(playlist TEXT PRIMARY KEY,remote TEXT NOT NULL,owner TEXT NOT NULL)");
         Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS playlists(id TEXT PRIMARY KEY,name TEXT NOT NULL,source TEXT,complete INTEGER NOT NULL DEFAULT 1); CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY,playlist TEXT NOT NULL,position INTEGER NOT NULL,json TEXT NOT NULL); CREATE INDEX IF NOT EXISTS ix_entries ON entries(playlist,position); CREATE TABLE IF NOT EXISTS queue(position INTEGER PRIMARY KEY,json TEXT NOT NULL);");
         // Persist user-created references/order, not a cross-session copy of SoundCloud metadata.
         using var version = Command("PRAGMA user_version");
@@ -96,6 +99,33 @@ public sealed class LibraryStore : IDisposable
         }
         tx.Commit();
     }
+    public string? PlaylistSource(string id)
+    {
+        using var c = Command("SELECT source FROM playlists WHERE id=$id", ("$id", id));
+        return c.ExecuteScalar() as string;
+    }
+    /// <summary>The SoundCloud playlist this local playlist was synced to, and the SoundCloud user who owns it.</summary>
+    public (string Remote, string Owner)? SoundCloudLink(string id)
+    {
+        using var c = Command("SELECT remote,owner FROM playlist_soundcloud WHERE playlist=$id", ("$id", id));
+        using var r = c.ExecuteReader();
+        return r.Read() ? (r.GetString(0), r.GetString(1)) : null;
+    }
+    public void SetSoundCloudLink(string id, string remote, string owner)
+    {
+        Exec("INSERT INTO playlist_soundcloud VALUES($id,$remote,$owner) ON CONFLICT(playlist) DO UPDATE SET remote=$remote,owner=$owner", ("$id", id), ("$remote", remote), ("$owner", owner));
+        SaveSnapshot();
+    }
+    /// <summary>All track ids of a playlist in playlist order, including entries hidden because their details are unavailable.</summary>
+    public List<string> TrackIds(string id)
+    {
+        using var c = Command("SELECT json_extract(json,'$.Id') FROM entries WHERE playlist=$id ORDER BY position,id", ("$id", id));
+        using var r = c.ExecuteReader();
+        var list = new List<string>();
+        while (r.Read())
+            if (!r.IsDBNull(0)) list.Add(r.GetString(0));
+        return list;
+    }
     public void Complete(string id) => Exec("UPDATE playlists SET complete=1 WHERE id=$id", ("$id", id));
     public string PublishAccountImport(string staging, string source, bool complete)
     {
@@ -124,6 +154,7 @@ public sealed class LibraryStore : IDisposable
         Exec("DELETE FROM playlist_covers WHERE playlist=$id", ("$id", id));
         Exec("DELETE FROM playlist_artwork WHERE playlist=$id", ("$id", id));
         Exec("DELETE FROM playlist_dates WHERE playlist=$id", ("$id", id));
+        Exec("DELETE FROM playlist_soundcloud WHERE playlist=$id", ("$id", id));
         Exec("DELETE FROM playlists WHERE id=$id", ("$id", id));
         tx.Commit();
     }
@@ -151,11 +182,15 @@ public sealed class LibraryStore : IDisposable
         }
         tx.Commit();
         SaveSnapshot();
+        PlaylistChanged?.Invoke(id);
     }
     public void Remove(long entry)
     {
+        using var owner = Command("SELECT playlist FROM entries WHERE id=$id", ("$id", entry));
+        string? list = owner.ExecuteScalar() as string;
         Exec("DELETE FROM hidden_entries WHERE entry=$id", ("$id", entry));
         Exec("DELETE FROM entries WHERE id=$id", ("$id", entry));
+        if (list != null) PlaylistChanged?.Invoke(list);
     }
     public void Hide(long entry) => Exec("INSERT OR IGNORE INTO hidden_entries VALUES($id)", ("$id", entry));
     public void Move(long entry, int direction)
@@ -183,6 +218,7 @@ public sealed class LibraryStore : IDisposable
         Exec("UPDATE entries SET position=$pos WHERE id=$id", ("$pos", otherPos), ("$id", entry));
         Exec("UPDATE entries SET position=$pos WHERE id=$id", ("$pos", pos), ("$id", other));
         tx.Commit();
+        PlaylistChanged?.Invoke(list);
     }
     public List<Track> LoadQueue()
     {
