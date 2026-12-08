@@ -168,19 +168,8 @@ public partial class MainWindow
     }
 
     Task OpenArtistShelf(Track track) => OpenArtist(track.ArtistId!, track.Artist);
-    async Task OpenArtist(string artistId, string name)
-    {
-        var api = Discovery() ?? throw new CatalogException("Artist pages need the DIPlayer catalog server.");
-        var page = await api.UserTracks(artistId, null, CancellationToken.None);
-        var tracks = page.Tracks.Where(t => t.Access == "playable").ToList();
-        if (tracks.Count == 0) { SetStatus("This artist has no playable tracks."); return; }
-        var shelf = new DiscoverShelf(name, tracks, artistId);
-        discoverShelves.RemoveAll(s => s.ArtistId == artistId);
-        discoverShelves.Insert(0, shelf);
-        if (view != "discover") SetView("discover");
-        RenderDiscover();
-        DiscoverScroll.ScrollToTop();
-    }
+    // Artist links open the native artist page (SoundCloudArtistPage.cs).
+    Task OpenArtist(string artistId, string name) => OpenArtistPage(artistId, name);
 
     // Autoplay: when the queue runs out, continue with tracks related to the last one, like SoundCloud does.
     async Task<bool> ExtendQueueWithRadio()

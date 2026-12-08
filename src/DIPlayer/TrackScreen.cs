@@ -27,6 +27,7 @@ public partial class MainWindow
         e.Handled = true;
         StopYouTubeLyrics();
         if (browserMode) await Guard(OpenCurrentYouTubeArtistPage);
+        else if (current is { ArtistId: { } artistId } artistTrack) await Guard(() => OpenArtistPage(artistId, artistTrack.Artist));
         else if (current is { } track) { SetView("search"); SearchBox.Text = track.Artist; }
     }
     void LyricsPlaybackControl(object sender, RoutedEventArgs e)

@@ -152,6 +152,7 @@
      </StackPanel>
     </ScrollViewer>
    </Grid>
+   <Grid Grid.Column="1" Grid.Row="2" x:Name="ScArtistPanel" Visibility="Collapsed" Margin="16,0,4,16" />
    <Grid Grid.Column="1" Grid.Row="2" x:Name="ScFeedPanel" Visibility="Collapsed" Margin="24,0,8,16">
     <ScrollViewer x:Name="ScFeedScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
      <StackPanel Margin="0,0,16,0">

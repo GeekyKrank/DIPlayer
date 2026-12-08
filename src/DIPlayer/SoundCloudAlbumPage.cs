@@ -26,7 +26,7 @@ public partial class MainWindow
     PlaylistDetails? scAlbumDetails;
     string scAlbumId = "", scAlbumTitle = "";
     string? scAlbumArtistName, scAlbumArtistId, scAlbumSavedId;
-    bool scAlbumComplete, scAlbumDescriptionExpanded, scAlbumCompact;
+    bool scAlbumComplete, scAlbumDescriptionExpanded, scAlbumSaving;
 
     Grid scAlbumBackdrop = null!;
     UI.Artwork scAlbumBackdropArt = null!, scAlbumCoverArt = null!;
@@ -38,15 +38,20 @@ public partial class MainWindow
     Button scAlbumMore = null!, scAlbumPlay = null!, scAlbumShuffle = null!, scAlbumAdd = null!, scAlbumShare = null!;
     WrapPanel scAlbumButtons = null!;
 
-    static readonly Brush ScAlbumDim = Freeze(new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)));
-    static readonly Brush ScAlbumSeparator = Freeze(new SolidColorBrush(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF)));
-    static Brush Freeze(SolidColorBrush brush) { brush.Freeze(); return brush; }
+    static readonly Brush ScAlbumDim = ScAlbumFrozen(new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)));
+    static readonly Brush ScAlbumSeparator = ScAlbumFrozen(new SolidColorBrush(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF)));
+    static Brush ScAlbumFrozen(SolidColorBrush brush) { brush.Freeze(); return brush; }
     Brush ScAlbumAccent => TryFindResource("Accent") as Brush ?? Brushes.White;
 
     partial void InitScAlbumPage()
     {
         BuildScAlbumPage();
         scPanels["album"] = ScAlbumPanel;
+        // Leaving the page back to search: bring the artist / playlist chips back.
+        ScAlbumPanel.IsVisibleChanged += (_, _) =>
+        {
+            if (!ScAlbumPanel.IsVisible && view == "search" && SearchExtras.Children.Count > 0) SearchExtras.Visibility = Visibility.Visible;
+        };
         ScTrackStarted += _ => ScAlbumSyncRows();
     }
 
@@ -114,10 +119,10 @@ public partial class MainWindow
                 if (next != null && scAlbumTracks.Count < ScAlbumTrackCap) await Task.Delay(150, ct);
             } while (next != null && scAlbumTracks.Count < ScAlbumTrackCap);
         }
-        catch (Exception e) when (e is CatalogException or HttpRequestException)
+        catch (Exception e) when (e is CatalogException or HttpRequestException || (e is OperationCanceledException && !ct.IsCancellationRequested))
         {
             if (scAlbumId != playlistId) return;
-            string message = e is CatalogException ? e.Message : "No connection. Check your network.";
+            string message = e switch { CatalogException => e.Message, HttpRequestException => "No connection. Check your network.", _ => "The server timed out. Try again." };
             if (scAlbumTracks.Count == 0) { scAlbumStatus.Text = message; scAlbumStatus.Visibility = Visibility.Visible; }
             else SetStatus($"Loaded {scAlbumTracks.Count} tracks. {message}");
         }
@@ -175,7 +180,6 @@ public partial class MainWindow
         };
 
         scAlbumKind = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = ScAlbumDim, Margin = new Thickness(0, 0, 0, 6) };
-        Typography.SetCapitals(scAlbumKind, FontCapitals.AllSmallCaps);
         scAlbumTitleText = new TextBlock { FontSize = 32, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 84, Foreground = Brushes.White };
         scAlbumArtistText = new TextBlock { FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         scAlbumArtistText.MouseEnter += (_, _) => { if (scAlbumArtistId != null) scAlbumArtistText.TextDecorations = TextDecorations.Underline; };
@@ -261,8 +265,6 @@ public partial class MainWindow
     void ApplyScAlbumLayout(double width)
     {
         bool compact = width > 0 && width < ScAlbumCompactWidth;
-        if (compact == scAlbumCompact && scAlbumHeader.Children.Count > 0 && width > 0 && Grid.GetColumn(scAlbumInfo) == (compact ? 0 : 1)) return;
-        scAlbumCompact = compact;
         double cover = compact ? Math.Clamp(width - 120, 160, 240) : width >= 1000 ? 270 : 230;
         scAlbumCoverFrame.Width = scAlbumCoverFrame.Height = cover;
         Grid.SetColumn(scAlbumCoverFrame, 0); Grid.SetRow(scAlbumCoverFrame, 0);
@@ -302,7 +304,7 @@ public partial class MainWindow
         string title = details?.Info.Title is { Length: > 0 } t ? t : scAlbumTitle;
         scAlbumTitle = title;
         scAlbumTitleText.Text = title;
-        scAlbumKind.Text = details?.IsAlbum == true ? "Album" : "Playlist";
+        scAlbumKind.Text = details?.IsAlbum == true ? "ALBUM" : "PLAYLIST";
 
         // Album artist: from the playlist itself, otherwise the single artist of all its tracks.
         if (details != null && !string.IsNullOrWhiteSpace(details.Artist)) { scAlbumArtistName = details.Artist; scAlbumArtistId = details.ArtistId; }
@@ -312,7 +314,7 @@ public partial class MainWindow
         scAlbumArtistText.Text = scAlbumArtistName ?? "";
         scAlbumArtistText.Visibility = string.IsNullOrWhiteSpace(scAlbumArtistName) ? Visibility.Collapsed : Visibility.Visible;
         scAlbumArtistText.Foreground = ScAlbumAccent;
-        scAlbumArtistText.Cursor = scAlbumArtistId != null ? Cursors.Hand : null;
+        scAlbumArtistText.Cursor = scAlbumArtistId != null ? Cursors.Hand : Cursors.Arrow;
         scAlbumArtistText.ToolTip = scAlbumArtistId != null ? $"Open {scAlbumArtistName}" : null;
 
         string? artwork = details?.Info.Artwork;
@@ -323,11 +325,11 @@ public partial class MainWindow
         if (scAlbumBackdropArt.Url != soft) scAlbumBackdropArt.Url = soft;
         scAlbumBackdrop.Visibility = soft != null ? Visibility.Visible : Visibility.Collapsed;
 
-        int count = scAlbumComplete || details == null ? Math.Max(scAlbumTracks.Count, scAlbumComplete ? 0 : details?.Info.Count ?? 0) : Math.Max(details.Info.Count, scAlbumTracks.Count);
-        long duration = details?.DurationMs > 0 ? details.DurationMs : scAlbumTracks.Sum(x => x.DurationMs);
+        int count = scAlbumComplete ? scAlbumTracks.Count : Math.Max(scAlbumTracks.Count, details?.Info.Count ?? 0);
+        long duration = details is { DurationMs: > 0 } d ? d.DurationMs : scAlbumTracks.Sum(x => x.DurationMs);
         string? year = ScAlbumYear(details?.ReleaseDate) ?? ScAlbumYear(details?.Info.CreatedAt);
         var meta = new List<string>();
-        if (!string.IsNullOrWhiteSpace(details?.Genre)) meta.Add(CultureInfo.CurrentCulture.TextInfo.ToTitleCase(details.Genre.Trim()));
+        if (details?.Genre is { } genre && !string.IsNullOrWhiteSpace(genre)) meta.Add(CultureInfo.CurrentCulture.TextInfo.ToTitleCase(genre.Trim()));
         if (year != null) meta.Add(year);
         string songs = count == 1 ? "1 song" : $"{count} songs";
         if (duration > 0) songs += ", " + ScAlbumLength(duration);
@@ -345,14 +347,18 @@ public partial class MainWindow
 
         bool any = scAlbumTracks.Any(x => x.Access == "playable");
         scAlbumPlay.IsEnabled = scAlbumShuffle.IsEnabled = any;
-        scAlbumAdd.IsEnabled = scAlbumSavedId == null && (scAlbumTracks.Count > 0 || !scAlbumComplete);
+        scAlbumAdd.IsEnabled = scAlbumSavedId == null && !scAlbumSaving && (scAlbumTracks.Count > 0 || !scAlbumComplete);
         scAlbumShare.IsEnabled = !string.IsNullOrWhiteSpace(details?.Permalink);
 
         var footer = new List<string>();
         if (ScAlbumDate(details?.ReleaseDate ?? details?.Info.CreatedAt) is { } date) footer.Add(date.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture));
         if (scAlbumComplete && scAlbumTracks.Count > 0)
-            footer.Add($"{(scAlbumTracks.Count == 1 ? "1 song" : $"{scAlbumTracks.Count} songs")}, {ScAlbumLength(scAlbumTracks.Sum(x => x.DurationMs))}"
-                + (scAlbumTracks.Count >= ScAlbumTrackCap ? $" (first {ScAlbumTrackCap})" : ""));
+        {
+            string total = scAlbumTracks.Count == 1 ? "1 song" : $"{scAlbumTracks.Count} songs";
+            total += ", " + ScAlbumLength(scAlbumTracks.Sum(x => x.DurationMs));
+            if (scAlbumTracks.Count >= ScAlbumTrackCap) total += $" (first {ScAlbumTrackCap})";
+            footer.Add(total);
+        }
         scAlbumFooter.Text = string.Join("\n", footer);
 
         foreach (var row in scAlbumRows) ScAlbumSyncArtist(row);
@@ -419,7 +425,7 @@ public partial class MainWindow
         menu.Items.Add(CreateMenuItem("Play", async () => await Guard(() => ScAlbumPlayFrom(track, false))));
         menu.Items.Add(CreateMenuItem("Add to queue", () => { queue.Tracks.Add(track); store.SaveQueue(queue.Tracks); SyncMiniPlayer(); if (view == "queue") ShowQueue(); SetStatus("Added to queue"); }));
         menu.Items.Add(CreateMenuItem("Start radio", async () => await Guard(() => StartRadio(track))));
-        if (track.ArtistId != null) menu.Items.Add(CreateMenuItem($"Go to {track.Artist}", async () => await Guard(() => OpenArtistPage(track.ArtistId, track.Artist))));
+        if (track.ArtistId is { } trackArtistId) menu.Items.Add(CreateMenuItem($"Go to {track.Artist}", async () => await Guard(() => OpenArtistPage(trackArtistId, track.Artist))));
         button.ContextMenu = menu;
 
         ScAlbumSyncArtist(row);
@@ -482,15 +488,20 @@ public partial class MainWindow
 
     async Task ScAlbumAddToLibrary()
     {
-        if (scAlbumSavedId != null) { SetStatus("Already in your library"); return; }
+        if (scAlbumSavedId != null || scAlbumSaving) return;
         string albumId = scAlbumId;
+        scAlbumSaving = true;
         scAlbumAdd.IsEnabled = false;
-        if (!scAlbumComplete)
+        try
         {
-            SetStatus("Loading all tracks…");
-            try { await scAlbumLoad; }
-            catch (OperationCanceledException) { return; }
+            if (!scAlbumComplete)
+            {
+                SetStatus("Loading all tracks…");
+                await scAlbumLoad;
+            }
         }
+        catch (OperationCanceledException) { return; }
+        finally { scAlbumSaving = false; }
         if (scAlbumId != albumId) return;
         if (scAlbumTracks.Count == 0) { SetStatus("This playlist has no tracks to save."); scAlbumAdd.IsEnabled = true; return; }
 
